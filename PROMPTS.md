@@ -46,7 +46,7 @@ Fixed the following problems as per the suggestion:
 > OK
 > RESOLVE api.lab.local A
 > NXDOMAIN
-> ' it keeps returning me NXDOMAIN, as in not found. What is the issue behind it? Log it.
+> ' it keeps returning me NXDOMAIN, as in not found. What is the issue behind it? 
 
 **What I changed afterward:**
 Claude diagnosed likely causes:
@@ -99,9 +99,21 @@ Fixed and added the following:
 > ```
 > From that point on, every command shows the previous command's reply. The rule "stop on any line starting with ERR " is too broad. Think about where in a reply an ERR can actually appear. Could it be the 5th line of a successful LIST?
 >
-> help me understand this. log it.
+> help me understand this.
 
 **What I changed afterward:**
 To fix this after understanding the issue, I added the rule that an ERR line during LIST is an error only if it has no " ttl=" in it.
+
+---
+
+### 8. 2026-11-18
+
+> Check the headless script now. 
+
+**What I changed afterward:**
+The headless script is working fine. It is able to send commands to the server and get the response. But, claude showed me a few bugs in the script and I fixed them. The bugs were:
+- The script was not handling the case when the server sends an error message. I added a check for this and print the error message to the console.
+- The script was not handling the case when the server sends a multi-line response. I added a check for this and print the response to the console.
+- The script was not handling the case when the server sends a BYE message. I added a check for this and exit the script with status 0.
 
 ---
