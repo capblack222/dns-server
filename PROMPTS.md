@@ -126,3 +126,12 @@ The headless script is working fine. It is able to send commands to the server a
 Added a few more files to the gitignore file. 
 
 ---
+
+### 10. 2026-11-18
+
+> Write the Readme file for what has been completed till now. Log it.
+
+**What I changed afterward:**
+Claude wrote a Readme file for the project. I made a few changes to it and added some more information about the project. 
+
+---
