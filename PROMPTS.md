@@ -166,9 +166,18 @@ Nothing, I just wanted to understand the reason behind it.
 
 ### 14. 2026-11-18 
 
+> Give me the steps for running the docker demo.
+
+**What I changed afterward:**
+I followed the steps given by Claude for docker conatainer demo and added a few more steps to it to show the functionality of the project. And attached the screenshots of the demo to the Readme file.
+
+---
+
+### 15. 2026-11-18 
+
 > Review my finished README against the assignment checklist and tell me what’s missing.
 
 **What I changed afterward:**
-
+I added the missing points to the Readme file and made a few changes to it. 
 
 ---

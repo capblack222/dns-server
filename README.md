@@ -238,6 +238,7 @@ Screenshots are in [`demo/`](demo/):
 
 | Screenshot | Shows |
 |---|---|
+| [`Docker-Test-One-Container.png`](demo/Docker-Test-One-Container.png) | Testing for one container with the server starting using the `dns-server` service, the client's commands and replies, and the client exiting with code 0 |
 | [`Compose-Up.png`](demo/Compose-Up.png) | `docker compose up --build`: the server starting, the client's commands and replies, and the client exiting with code 0 |
 | [`Compose-Laptop-Client.png`](demo/Compose-Laptop-Client.png) | The laptop client resolving the record from the containerized server, then getting `NXDOMAIN` after the TTL |
 | [`Compose-Network-Ports.png`](demo/Compose-Network-Ports.png) | `docker compose ps -a` and `docker network ls`: the published port, the client's `Exited (0)` status and the `dnsd_dnsnet` network |
