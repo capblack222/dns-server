@@ -70,3 +70,38 @@ And the issue turned out to be from first, so I handled that on server side.
 
 
 ---
+
+### 6. 2026-11-18
+
+> Check the client script and see if there is anything missing. Also, check if the issue of extra characters is being handled. 
+
+**What I changed afterward:**
+Fixed and added the following:
+- A >  prompt and a one-line "Connected to host:port" message.
+- Ctrl+C exit is clean.
+- If the server hangs, the client doesn't wait forever. A timeout has been added.
+- The client use the reply to decide when it's done, and when to exit. It no longer assumes that the server will always send "END" at the end of a multi-line reply. It also exits on BYE or GOODBYE, and prints any error messages from the server.
+- Arrow keys and backspace are handled correctly, so the server doesn't see any extra characters.
+
+---
+
+### 7. 2026-11-18
+
+> 3. A record named ERR breaks LIST, and every reply after it goes out of sync (client.py:78). This one is subtle. After REGISTER ERR A 1.1.1.1, this happened:
+> ```
+> > LIST
+> ...
+> ERR A 1.1.1.1 ttl=60          ← the record line starts with "ERR ", so the client stops reading here
+> > RESOLVE dns.google A
+> END                           ← the leftover from LIST
+> > QUIT
+> ANSWER dns.google A 8.8.8.8   ← the answer to RESOLVE
+> ```
+> From that point on, every command shows the previous command's reply. The rule "stop on any line starting with ERR " is too broad. Think about where in a reply an ERR can actually appear. Could it be the 5th line of a successful LIST?
+>
+> help me understand this. log it.
+
+**What I changed afterward:**
+To fix this after understanding the issue, I added the rule that an ERR line during LIST is an error only if it has no " ttl=" in it.
+
+---

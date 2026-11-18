@@ -120,7 +120,7 @@ def handle_command(line):
 				]
 			return ("\r\n".join(lines + ["END"]) + "\r\n").encode("utf-8")
 
-		if command == "QUIT" and len(words) == 1:
+		if command == "QUIT":
 			return b"BYE\r\n"
 		return b"ERR unknown command\r\n"
 	except (UnicodeDecodeError, ValueError, OverflowError):
@@ -152,7 +152,7 @@ def serve_client(client_socket, client_address):
 					# SERVER-SIDE: process the request and send the response back to the client.
 					client_socket.sendall(handle_command(line))
 					words = line.decode("utf-8", errors="ignore").split()
-					if len(words) == 1 and words[0].upper() == "QUIT":
+					if words and words[0].upper() == "QUIT":
 						break
 		except (ConnectionResetError, BrokenPipeError, OSError):
 			pass
@@ -168,14 +168,17 @@ def main():
 		srv.listen()
 		print(f"Listening on {HOST}:{PORT}")
 
-		while True:
-			client_socket, client_address = srv.accept()
-			print(f"Connected: {client_address}")
-			threading.Thread(
-				target=serve_client,
-				args=(client_socket, client_address),
-				daemon=True,
-			).start()
+		try:
+			while True:
+				client_socket, client_address = srv.accept()
+				print(f"Connected: {client_address}")
+				threading.Thread(
+					target=serve_client,
+					args=(client_socket, client_address),
+					daemon=True,
+				).start()
+		except KeyboardInterrupt:
+			print("\nShutting down")
 
 
 if __name__ == "__main__":
