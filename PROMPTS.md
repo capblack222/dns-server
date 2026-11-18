@@ -41,8 +41,32 @@ Fixed the following problems as per the suggestion:
 
 ### 4. 2026-11-17
 
-> 
+> When I try running '
+> REGISTER api.lab.local A 10.0.0.9 30
+> OK
+> RESOLVE api.lab.local A
+> NXDOMAIN
+> ' it keeps returning me NXDOMAIN, as in not found. What is the issue behind it? Log it.
 
 **What I changed afterward:**
+Claude diagnosed likely causes:
+
+1. Hidden characters from telnet. If you fix a typo with Backspace or use the arrow keys in telnet, the terminal shows clean text, but telnet sends the raw keystroke bytes too (\x7f, ^H, \x1b[D). The server then stores a name like api.lab.loca\x7fl. REGISTER says OK, and your later RESOLVE asks for a different name, so you get NXDOMAIN.
+2. The server restarted between the two commands. Records live only in memory, so a restart (or running an older copy of the file) wipes them.
+3. More than 30 seconds passed. With ttl 30, the record expires and NXDOMAIN is the correct answer.
+
+And the issue turned out to be from first, so I handled that on server side.
+
+---
+### 5. 2026-11-18
+
+> Check the server script again and see if there is anything left to implement before starting the client script.
+
+**What I changed afterward:**
+- Added a check for record types.
+- Added zone.txt file to preload records at startup.
+- Fix for bogus characters being returned to server.
+- QUIT command to close the connection.
+
 
 ---
