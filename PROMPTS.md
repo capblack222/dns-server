@@ -117,3 +117,12 @@ The headless script is working fine. It is able to send commands to the server a
 - The script was not handling the case when the server sends a BYE message. I added a check for this and exit the script with status 0.
 
 ---
+
+### 9. 2026-11-18
+
+> Before we start with Docker files, can you check the gitignore file and if it is proper. 
+
+**What I changed afterward:**
+Added a few more files to the gitignore file. 
+
+---
