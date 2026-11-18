@@ -4,6 +4,9 @@
 	This is a simple test client for the DNS server. 
 	It connects to the server, sends commands, and prints the replies. 
 	It exits with status 0 if all commands succeeded, or 1 if any command failed.
+    To use it, run the server in one terminal, and in another terminal 
+	run this client with the host, port, and commands as arguments. For example:
+        ./headless.py localhost 12345 "REGISTER example.com A 1.2.3.4"
 """
 
 import socket
