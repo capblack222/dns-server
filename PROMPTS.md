@@ -18,6 +18,7 @@ Started writing the server.py file and tested it's connection.
 > First, let's set up a prompts file to log the prompts up.
 
 **What I changed afterward:**
+Claude created a Prompt file and automatically added the previous prompts to it.
 
 ---
 
@@ -129,9 +130,45 @@ Added a few more files to the gitignore file.
 
 ### 10. 2026-11-18
 
-> Write the Readme file for what has been completed till now. Log it.
+> Write the Readme file for what has been completed till now. 
 
 **What I changed afterward:**
 Claude wrote a Readme file for the project. I made a few changes to it and added some more information about the project. 
+
+---
+
+### 11. 2026-11-18 
+
+> Give me the steps to follow for the demo. I am planning to take screenshots.
+
+**What I changed afterward:**
+I followed the steps given by Claude and took screenshots of the demo. I also added a few more steps to the demo to show the functionality of the project.
+
+---
+
+### 12. 2026-11-18 
+
+> Write the docker related files for me.
+
+**What I changed afterward:**
+Claude wrote the docker related files for me. I made a few changes to it and added some more information about the project.
+
+---
+
+### 13. 2026-11-18 
+
+> Why does the Compose client use dns-server instead of localhost, and what does depends_on actually guarantee?
+
+**What I changed afterward:**
+Nothing, I just wanted to understand the reason behind it.
+
+---
+
+### 14. 2026-11-18 
+
+> Review my finished README against the assignment checklist and tell me what’s missing.
+
+**What I changed afterward:**
+
 
 ---

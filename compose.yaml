@@ -1,0 +1,30 @@
+name: dnsd
+
+services:
+  dns-server:
+    image: gupnish/dnsd:1.0
+    build: .
+    ports:
+      - "5454:5454"
+    networks:
+      - dnsnet
+
+  # Headless client: connects to the server by its service name, runs its
+  # commands, and exits (exit code 0 on success).
+  client:
+    image: gupnish/dnsd:1.0
+    build: .
+    command:
+      - python
+      - headless.py
+      - dns-server
+      - "5454"
+      - "REGISTER api.lab.local A 10.0.0.9 30;RESOLVE api.lab.local A"
+    depends_on:
+      - dns-server
+    networks:
+      - dnsnet
+
+networks:
+  dnsnet:
+    driver: bridge

@@ -1,0 +1,13 @@
+.git
+.gitignore
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+demo/
+PROMPTS.md
+README.md
+claude.md
+CLAUDE.md

@@ -5,27 +5,19 @@ A small DNS-style name server that runs over TCP and speaks a simple line-based 
 
 This is a course project for ENPM631 (Advanced Networking). It uses Python and the standard library only, with no third-party packages.
 
-## Status
-
-| Part | Status |
-|---|---|
-| TCP server (`server.py`) with threads, a shared record store, TTL expiry, `zone.txt` preload | Done |
-| Interactive client (`client.py`) | Done |
-| Headless client (`headless.py`) | Done |
-| Shell demo (screenshots in `demo/`) | Done |
-| Dockerfile and image | Not started |
-| `compose.yaml` and Compose demo | Not started |
-
 ## Files
 
 ```
 .
-├── server.py      # TCP server: one thread per client, lock around the record store
-├── client.py      # interactive client (REPL with line editing and history)
-├── headless.py    # non-interactive client: host port "CMD1;CMD2;..." then exits
-├── zone.txt       # records loaded at server startup
-├── demo/          # screenshots of the shell demo
-├── PROMPTS.md     # AI prompts used during development
+├── server.py        # TCP server: one thread per client, lock around the record store
+├── client.py        # interactive client (REPL with line editing and history)
+├── headless.py      # non-interactive client: host port "CMD1;CMD2;..." then exits
+├── zone.txt         # records loaded at server startup
+├── Dockerfile       # builds the server image (gupnish/dnsd:1.0)
+├── compose.yaml     # server + headless client on a user-defined network
+├── .dockerignore
+├── demo/            # screenshots of the shell and Compose demos
+├── PROMPTS.md       # AI prompts used during development
 └── README.md
 ```
 
@@ -53,6 +45,7 @@ Details:
 
 - Python 3.12 or newer (developed and tested on Python 3.14 on macOS)
 - No third-party packages
+- Docker with Compose v2, only for the container parts
 
 ## Running locally
 
@@ -139,7 +132,7 @@ python3 headless.py <host> <port> "CMD1;CMD2;..."
 | Exit code | Meaning |
 |---|---|
 | `0` | Every command got a normal reply. `NXDOMAIN` counts as a normal reply ("not found" is a valid answer). |
-| `1` | A command got an `ERR` reply, the connection failed, or the server closed the connection early. |
+| `1` | A command got an `ERR` reply, the connection failed, the server closed the connection early, or the arguments were wrong. |
 
 ### Zone file
 
@@ -180,7 +173,74 @@ Screenshots are in [`demo/`](demo/):
 
 ## Docker and Compose
 
-Not done yet. This section will cover `docker build`, `docker compose up`, the user-defined network, and the published port.
+The image tag is pinned to `gupnish/dnsd:1.0` (never `latest`). The same tag is used in the build command, `compose.yaml` and this README. The base image is `python:3.12-slim`.
+
+### Build and run the image
+
+```bash
+docker build -t gupnish/dnsd:1.0 .
+docker run --rm --name dnsd -p 5454:5454 gupnish/dnsd:1.0
+```
+
+Stop any local `server.py` first, because it uses the same port. Then connect from the laptop:
+
+```bash
+python3 client.py localhost 5454
+```
+
+- The server listens on `0.0.0.0` inside the container. `127.0.0.1` there would be unreachable from outside the container.
+- `-p 5454:5454` publishes the container's port 5454 on the laptop's port 5454.
+- The image runs as a non-root user (port 5454 is above 1024, so no root is needed) and sets `PYTHONUNBUFFERED=1` so logs appear immediately.
+- The image contains only `server.py`, `client.py`, `headless.py` and `zone.txt`.
+
+### Compose
+
+`compose.yaml` defines:
+
+- a user-defined bridge network, `dnsnet` (created as `dnsd_dnsnet`);
+- the `dns-server` service, which publishes `5454:5454` so a client on the laptop can connect;
+- the `client` service, which runs `headless.py dns-server 5454 "REGISTER api.lab.local A 10.0.0.9 30;RESOLVE api.lab.local A"`. It reaches the server by its **service name** `dns-server`, not `localhost`, because on a user-defined network Docker resolves service names to container addresses.
+
+Both services use the same image, `gupnish/dnsd:1.0`.
+
+```bash
+docker compose up --build
+```
+
+`depends_on` only waits for the server container to start, not for the server to be listening, so `headless.py` retries its connection (see the headless client above). The client container exits with code 0 when it finishes, and the server keeps running.
+
+With the server still up, resolve the record from the laptop within 30 seconds of the container's `REGISTER`:
+
+```bash
+python3 client.py localhost 5454
+```
+
+```
+> RESOLVE api.lab.local A
+```
+
+Wait for the 30-second TTL to run out and resolve again to get `NXDOMAIN`. In another terminal, show the client's exit code and the network and published port:
+
+```bash
+docker compose ps -a
+docker network ls
+```
+
+Stop everything between runs, and rebuild after editing code with `docker compose up --build`:
+
+```bash
+docker compose down
+```
+
+### Compose demo
+
+Screenshots are in [`demo/`](demo/):
+
+| Screenshot | Shows |
+|---|---|
+| [`Compose-Up.png`](demo/Compose-Up.png) | `docker compose up --build`: the server starting, the client's commands and replies, and the client exiting with code 0 |
+| [`Compose-Laptop-Client.png`](demo/Compose-Laptop-Client.png) | The laptop client resolving the record from the containerized server, then getting `NXDOMAIN` after the TTL |
+| [`Compose-Network-Ports.png`](demo/Compose-Network-Ports.png) | `docker compose ps -a` and `docker network ls`: the published port, the client's `Exited (0)` status and the `dnsd_dnsnet` network |
 
 ## AI prompts
 
