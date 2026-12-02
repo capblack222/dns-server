@@ -1,0 +1,38 @@
+# Redis is reachable only inside the cluster, by the name "redis".
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app: redis
+spec:
+  type: ClusterIP
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      protocol: TCP
+      port: 6379
+      targetPort: 6379
+---
+# The DNS server. NodePort publishes it on every node, so a client on the laptop can
+# reach it at localhost:30054, and clients inside the cluster use the name "dns".
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns
+  labels:
+    app: dns
+spec:
+  type: NodePort
+  selector:
+    app: dns
+  # Connections are spread across the ready Pods one by one. No sticky sessions:
+  # the replicas share their records through Redis, so none are needed.
+  sessionAffinity: None
+  ports:
+    - name: dns
+      protocol: TCP
+      port: 5454
+      targetPort: 5454
+      nodePort: 30054

@@ -1,0 +1,76 @@
+# Redis keeps every record, so the dns Pods hold no state of their own and any
+# replica can answer any client. It is first in the file so it is created first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+---
+# The DNS server. It starts with one replica; scale it with
+#   kubectl scale deploy/dns --replicas=3
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns
+  labels:
+    app: dns
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dns
+  template:
+    metadata:
+      labels:
+        app: dns
+    spec:
+      containers:
+        - name: dns
+          image: gupnish/dnsd:2.0
+          # The image is built on this machine and never pushed to a registry, so
+          # Kubernetes must not try to pull it (see "Kubernetes" in the README).
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 5454
+          env:
+            # The Service name of Redis, the same idea as using dns-server instead
+            # of localhost in Compose. Kubernetes sets HOSTNAME to the Pod name
+            # itself, and the server uses it as its server-id.
+            - name: REDIS_HOST
+              value: redis
+          # The server listens on 5454 only after Redis answers, so "port 5454
+          # accepts connections" is exactly "this Pod is ready for clients".
+          readinessProbe:
+            tcpSocket:
+              port: 5454
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi

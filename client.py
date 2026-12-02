@@ -30,6 +30,12 @@ def configure_readline():
 	atexit.register(save_history)
 
 
+def is_error_reply(reply):
+	# A server error starts with "ERR " and has no " ttl="; every record line in a
+	# LIST reply has one, so a record named ERR... is not mistaken for an error.
+	return reply.startswith("ERR ") and " ttl=" not in reply
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Connect to the DNS server.")
 	parser.add_argument("host")
@@ -74,16 +80,12 @@ def main():
 						reply = line.rstrip(b"\r\n").decode("utf-8", errors="replace")
 						print(reply)
 
-						if reply.strip().upper() == "BYE":
+						# Every reply ends with " id=<server-id>", so match the full prefix.
+						if reply.startswith("BYE id="):
 							return 0
 
 						# LIST replies end at END (or at a single-line error).
-						is_list_error = (
-							command_name == "LIST"
-							and reply.startswith("ERR ")
-							and " ttl=" not in reply
-						)
-						if reply == "END" or is_list_error:
+						if reply.startswith("END id=") or (command_name == "LIST" and is_error_reply(reply)):
 							break
 
 						# Every command except LIST has exactly one reply line.

@@ -14,6 +14,15 @@ import sys
 import time
 
 
+def is_error_reply(reply: str) -> bool:
+	"""
+	A server error is a single line that starts with "ERR " and has no " ttl=".
+	Record lines in a LIST reply always contain " ttl=", so a record whose name
+	starts with ERR (such as ERRtest) is not mistaken for an error.
+	"""
+	return reply.startswith("ERR ") and " ttl=" not in reply
+
+
 def main() -> int:
 	if len(sys.argv) != 4:
 		print(f'Usage: {sys.argv[0]} host port "CMD1;CMD2"', file=sys.stderr)
@@ -60,16 +69,12 @@ def main() -> int:
 							break
 						reply = reply.rstrip("\r\n")
 						print(reply)
-						if reply.startswith("ERR"):
+						is_error = is_error_reply(reply)
+						if is_error:
 							failed = True
 
 						# LIST replies end at END (or at a single-line error).
-						is_list_error = (
-							command_name == "LIST"
-							and reply.startswith("ERR ")
-							and " ttl=" not in reply
-						)
-						if reply == "END" or is_list_error:
+						if reply.startswith("END id=") or (command_name == "LIST" and is_error):
 							break
 
 						# Every command except LIST has exactly one reply line.

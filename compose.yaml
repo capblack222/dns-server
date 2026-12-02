@@ -1,18 +1,27 @@
 name: dnsd
 
 services:
-  dns-server:
-    image: gupnish/dnsd:1.0
-    build: .
-    ports:
-      - "5454:5454"
+  redis:
+    image: redis:7.4
     networks:
       - dnsnet
 
-  # Headless client: connects to the server by its service name, runs its
-  # commands, and exits (exit code 0 on success).
+  dns-server:
+    image: gupnish/dnsd:2.0
+    build: .
+    environment:
+      REDIS_HOST: redis
+    restart: unless-stopped
+    ports:
+      - "5454:5454"
+    depends_on:
+      - redis
+    networks:
+      - dnsnet
+
+
   client:
-    image: gupnish/dnsd:1.0
+    image: gupnish/dnsd:2.0
     build: .
     command:
       - python

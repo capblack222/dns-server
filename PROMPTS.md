@@ -169,7 +169,7 @@ Nothing, I just wanted to understand the reason behind it.
 > Give me the steps for running the docker demo.
 
 **What I changed afterward:**
-I followed the steps given by Claude for docker conatainer demo and added a few more steps to it to show the functionality of the project. And attached the screenshots of the demo to the Readme file.
+I followed the steps given by Claude for docker container demo and added a few more steps to it to show the functionality of the project. And attached the screenshots of the demo to the Readme file.
 
 ---
 
@@ -190,3 +190,66 @@ I added the missing points to the Readme file and made a few changes to it.
 Claude said that the project is complete and ready for submission. No changes were made to the project after this prompt.
 
 ---
+
+### 17. 2026-11-28
+
+> Can you explain what needs to be done and the steps I need to follow?
+> 
+> [Pasted the Week 12 assignment text: same theme as Week 11, make the server a
+> stateless Kubernetes Service with a server-id in every reply, headless client,
+> Dockerfile, deployment.yaml, service.yaml, demo parts A and B, and the grading
+> breakdown. Full text omitted here for length.]
+
+**What I changed afterward:**
+Based on the steps provided by Claude, I plan to modify the DNS server to support unique server IDs and use Redis for record storage with TTL-based expiration. I will update both clients to handle server responses, rebuild the Docker image as `gupnish/dnsd:2.0`, and configure Kubernetes Deployments and NodePort Services for DNS and Redis. I will then test both scenarios (single Pod and three replicas), verify registration and resolution behavior, capture screenshots, document the implementation in a README, and package the project into a tar archive.
+
+---
+
+### 18. 2026-11-28
+
+> Which parts of server.py keep state inside the process?
+
+**What I changed afterward:**
+The parts of server.py that keep state inside the process are the in-memory data structures used to store DNS records and their associated metadata.
+---
+
+### 19. 2026-12-02
+
+> So i think before starting with updating the server file, I should create the Redis store to keep the pairings there to be retrieved. Do you think tht is a smart move to start with? If so, then what should be the structure of the redis store because we need the TTL too with key value pair. 
+
+**What I changed afterward:**
+Started working on the Redis store and created a structure for it. The structure is as follows:
+- Key: "record:<name>:<type>" (e.g., "record:api.lab.local:A")
+- Value: "<value>:<ttl>" (e.g., "10.0.0.1:3600")
+
+---
+
+### 20. 2026-12-02
+
+> Can you check the redis implementation and the changes wrt that? Is the app stateless now?
+
+**What I changed afterward:**
+The Redis implementation is complete and the app is now stateless. All DNS records are stored in Redis with their respective TTLs, and the server no longer maintains any in-memory state. But the following issues were found:
+- Zone record preloading is misbehaving. The records are getting loaded but all have an expiry of 1 hour. I need to fix this to load the records with their no expiration TTL at all.
+- Preloading error is throwing the same backend not available error. This needs to be separated.
+- DELETE command is not currently checking for the record type, so it will delete any record with the same name regardless of type. This needs to be fixed to check for both name and type before deleting.
+
+---
+
+### 21. 2026-12-02
+
+> zone records shouldn't expire, check my fixes now.
+
+**What I changed afterward:**
+The zone records are now being loaded with no expiration TTL, and the preloading error has been separated from the backend not available error. Fixes still remaining:
+- The DELETE command fix to check for both name and type before deleting a record. 
+- Permanent records are being overwritten by new records with the same name and type. I am planning to add a check to prevent overwriting permanent records with new records of the same name and type by going with the suggestion of Claude to make zone records read-only. I will implement this by adding a check in the REGISTER command to see if the record being registered is a zone record, and if so, return an error message indicating that zone records cannot be overwritten.
+
+---
+
+### 22. 2026-12-02
+
+> Can you review the changes and see if updates are in place and I am good to proceed to K8? log it
+
+**What I changed afterward:**
+I got the go ahead from Claude to proceed with the K8 implementation. The Redis store is now properly handling TTLs, zone records are read-only, and the DELETE command checks for both name and type before deleting a record. The server is now stateless and ready for deployment in Kubernetes.
