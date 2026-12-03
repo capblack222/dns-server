@@ -19,7 +19,10 @@ This is a course project for ENPM631 (Advanced Networking). The server is statel
 ├── deployment.yaml    # Kubernetes: Redis and dns Deployments
 ├── service.yaml       # Kubernetes: redis (ClusterIP) and dns (NodePort 30054) Services
 ├── .dockerignore
-├── demo/              # screenshots of the shell and Compose demos
+├── .gitignore
+├── demo/
+│   ├── Phase-1-ss/    # screenshots of the shell and Compose demos
+│   └── Phase-2-ss/    # screenshots of the Kubernetes demos
 ├── PROMPTS.md         # AI prompts used during development
 └── README.md
 ```
@@ -254,6 +257,9 @@ These screenshots were taken with the first version of the server (before the se
 - Zone records can only be changed through `zone.txt` and Redis, never through the protocol. A change to `zone.txt` takes effect only after the old record is deleted in Redis (see the zone file section).
 - Zone records stored by an earlier version (which gave them a TTL) keep that TTL, because loading never changes a record that already exists. They also are not read-only, because that depends on having no expiry. Restart Redis, or `DEL` those keys, and then restart the servers, so the next server start stores permanent ones.
 - The code that reads replies is duplicated in `client.py` and `headless.py`.
+- In Kubernetes, "Ready" means "the server is listening", not "Redis is healthy". The readiness probe only checks port 5454, and the server starts listening once Redis answers at startup. If Redis goes down later, the Pods stay Ready and reply `ERR backend unavailable`.
+- A non-numeric `PORT` or `REDIS_PORT` crashes the server at startup with a Python traceback (`ValueError`) instead of a one-line message.
+- The readiness probe runs every 10 seconds, so a new Pod can take up to about 10 seconds to receive traffic after it starts listening. This matters when scaling up (see demo B).
 
 ## Docker and Compose
 
@@ -290,6 +296,7 @@ docker network rm dnsnet
 - `-p 5454:5454` publishes the container's port 5454 on the laptop's port 5454.
 - `-e REDIS_HOST=redis` points the server at the Redis container by its name, which Docker resolves on a user-defined network.
 - The image runs as a non-root user (port 5454 is above 1024, so no root is needed) and sets `PYTHONUNBUFFERED=1` so logs appear immediately.
+- The code is copied in with `COPY --chown=dnsuser:dnsuser`, so the image does not depend on the permissions of the files on the machine that builds it. Without it, a source file with owner-only permissions (`-rw-------`) is copied in as root-only and the non-root user cannot start the server (`python: can't open file '/app/server.py': Permission denied`).
 - The image contains `server.py`, `client.py`, `headless.py`, `zone.txt` and the packages from `requirements.txt`.
 
 ### Compose
@@ -354,9 +361,9 @@ The same server runs as a stateless Kubernetes Service on Docker Desktop's Kuber
 | `service.yaml` | Service `redis` (ClusterIP) | Gives Redis the in-cluster name `redis` |
 | `service.yaml` | Service `dns` (NodePort 30054) | Publishes the server on the laptop and spreads connections across the ready `dns` Pods |
 
-The `dns` Pods find Redis through `REDIS_HOST=redis` in `deployment.yaml`, which is the Service name (the same idea as using `dns-server` instead of `localhost` in Compose). Kubernetes sets `HOSTNAME` to the Pod name, so the server-id in every reply is the name of the Pod that answered. The Service uses `sessionAffinity: None`, so there are no sticky sessions: any Pod can answer any client because the Pods share their records through Redis (see [How state is kept out of the server](#how-state-is-kept-out-of-the-server)).
+The `dns` Pods find Redis through `REDIS_HOST=redis` in `deployment.yaml`, which is the Service name (the same idea as using `dns-server` instead of `localhost` in Compose). The Pod spec sets `enableServiceLinks: false`: otherwise Kubernetes adds a variable named `REDIS_PORT` (`tcp://10.x.x.x:6379`) for the Service called `redis`, which collides with the server's own `REDIS_PORT` setting (a plain port number) and crashes it at startup with a `ValueError`. Kubernetes sets `HOSTNAME` to the Pod name, so the server-id in every reply is the name of the Pod that answered. The Service uses `sessionAffinity: None`, so there are no sticky sessions: any Pod can answer any client because the Pods share their records through Redis (see [How state is kept out of the server](#how-state-is-kept-out-of-the-server)).
 
-The readiness probe matters because the server starts listening on 5454 only after Redis answers. Until then the Pod is not ready and the Service sends it no connections.
+The readiness probe matters because the server starts listening on 5454 only after Redis answers. Until then the Pod is not ready and the Service sends it no connections. Each probe is a real connection, so the server log shows a `Connected` and `Client disconnected` pair from the kubelet every 10 seconds.
 
 ### Set up the cluster and the image
 
@@ -382,7 +389,7 @@ The readiness probe matters because the server starts listening on 5454 only aft
 
 ### Apply order
 
-Redis is listed first in both files, so it is created first. The `dns` Pods also wait for Redis (up to 30 seconds) and exit and restart if it never answers, so the order is not critical.
+Redis is listed first in both files, so it is created first. The `dns` Pods also wait for Redis (up to 60 seconds, set by `REDIS_WAIT_SECONDS` in `deployment.yaml`, which leaves time to pull the Redis image on the first apply) and exit and restart if it never answers, so the order is not critical.
 
 ```bash
 kubectl apply -f deployment.yaml -f service.yaml
@@ -415,9 +422,11 @@ Scale the Deployment and wait until all three Pods are ready:
 
 ```bash
 kubectl scale deploy/dns --replicas=3
-kubectl wait --for=condition=available deployment/dns --timeout=90s
+kubectl rollout status deployment/dns --timeout=120s
 kubectl get pods -l app=dns
 ```
+
+Do not start the test until `kubectl get pods` shows all three Pods as `1/1` under READY. The readiness probe runs every 10 seconds, so a new Pod can take up to about 10 seconds to start receiving connections, and until then the connections all go to the Pods that are already ready.
 
 Run the headless client ten times. Each run is one new connection, which the Service sends to one of the ready Pods:
 
@@ -448,6 +457,15 @@ Two things that would make the demo look wrong when nothing is broken:
 - **Do not use `kubectl port-forward` for demo B.** It connects to one single Pod and keeps using it, so every client would show the same id. The NodePort at `localhost:30054` spreads the connections.
 - **Each connection stays on its Pod.** The Service balances per connection, not per command, so one interactive session always shows one id. Use separate headless runs to see the different ids.
 
+**If the NodePort does not bind on `localhost` (it can fail on some Docker Desktop setups)**, use `kubectl port-forward` for demo A. The Service is still a NodePort. Keep this running in a second terminal and use port `5454` in place of `30054` in the demo A commands:
+
+```bash
+kubectl port-forward deploy/dns 5454:5454
+python3 headless.py localhost 5454 "RESOLVE example.com A"
+```
+
+Port-forward stays on one Pod, which is fine for demo A (one replica). For demo B it would hide the load balancing, so run the clients inside the cluster, as in the next paragraph.
+
 If `localhost:30054` is not reachable (this can happen with the kind cluster type), run the client inside the cluster instead, where the Service name `dns` is the host. This needs the image to be available to the cluster, as above:
 
 ```bash
@@ -468,13 +486,33 @@ kubectl rollout restart deployment/dns
 |---|---|
 | `dns` Pods in `ErrImageNeverPull` | The cluster cannot see the local image: the image was not built, or the cluster is the kind type (see "Set up the cluster and the image") |
 | `dns` Pods in `CrashLoopBackOff` or `0/1` | `kubectl logs deploy/dns` shows why. `Could not reach Redis` means the `redis` Pod or Service is not up (`kubectl get pods,svc`) |
+| `dns` Pods in `CrashLoopBackOff` with `Permission denied: '/app/server.py'` in `kubectl logs deploy/dns --previous` | The source files were built into the image with owner-only permissions. Check that the Dockerfile uses `COPY --chown=dnsuser:dnsuser`, run `chmod 644 *.py *.yaml *.txt Dockerfile`, rebuild the image, and run `kubectl rollout restart deployment/dns` (the tag is the same, so Kubernetes does not notice the new image by itself) |
+| `dns` Pods in `CrashLoopBackOff` with `ValueError: invalid literal for int()` mentioning `REDIS_PORT` | Kubernetes injected its own `REDIS_PORT=tcp://...` variable. `enableServiceLinks: false` must be in the `dns` Pod spec in `deployment.yaml`; after adding it, `kubectl apply -f deployment.yaml` |
 | `connection refused` on `localhost:30054` | The Pod is not ready yet (`kubectl get pods -l app=dns`), or use the in-cluster client above |
 | Every client shows the same id with 3 replicas | You are connecting through `port-forward` or one long session, or the other Pods are not ready |
+
+### Kubernetes demo
+
+Screenshots are in [`demo/Phase-2-ss/`](demo/Phase-2-ss/):
+
+| Screenshot | Shows |
+|---|---|
+| [`K8s-1-Setup.png`](demo/Phase-2-ss/K8s-1-Setup.png) | The Redis and `dns` Pods running (`1/1`) and the Services, with the `dns` NodePort `5454:30054/TCP` |
+| [`K8s-2-Demo-A.png`](demo/Phase-2-ss/K8s-2-Demo-A.png) | Demo A: one replica, four simultaneous clients, every `ANSWER` ending in the same `id=` (the Pod name) |
+| [`K8s-3-Demo-B-Three-Replicas.png`](demo/Phase-2-ss/K8s-3-Demo-B-Three-Replicas.png) | Demo B: three replicas `1/1`, ten clients, correct answers and at least two different ids |
+| [`K8s-4-Delete-Pod.png`](demo/Phase-2-ss/K8s-4-Delete-Pod.png) | Deleting one `dns` Pod: the next client still works, the record is still there, and a replacement Pod appears |
 
 ### Clean up and package
 
 ```bash
 kubectl delete -f service.yaml -f deployment.yaml
+```
+
+Before packaging, check that the files are readable by others, because `tar` keeps the permissions and whoever builds the image from your archive would otherwise hit the same `Permission denied`. The files should show `-rw-r--r--`:
+
+```bash
+ls -l ENPM631-DNS
+chmod -R u+rwX,go+rX ENPM631-DNS
 ```
 
 Package the submission (from the folder that contains the project folder):

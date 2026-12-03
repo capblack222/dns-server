@@ -16,6 +16,8 @@ spec:
       labels:
         app: redis
     spec:
+      # Do not inject a REDIS_PORT=tcp://... style variable for every Service (see dns below).
+      enableServiceLinks: false
       containers:
         - name: redis
           image: redis:7.4
@@ -49,6 +51,11 @@ spec:
       labels:
         app: dns
     spec:
+      # By default Kubernetes adds docker-link style variables for every Service to
+      # each new Pod. For the Service named "redis" that includes REDIS_PORT, set to
+      # "tcp://10.x.x.x:6379", and the server reads REDIS_PORT as a port number, so
+      # it crashed at startup with a ValueError. Switching them off avoids the clash.
+      enableServiceLinks: false
       containers:
         - name: dns
           image: gupnish/dnsd:2.0
@@ -63,13 +70,19 @@ spec:
             # itself, and the server uses it as its server-id.
             - name: REDIS_HOST
               value: redis
+            # How long the server waits for Redis at startup before it exits and
+            # Kubernetes restarts it. The first apply may have to pull the Redis image.
+            - name: REDIS_WAIT_SECONDS
+              value: "60"
           # The server listens on 5454 only after Redis answers, so "port 5454
-          # accepts connections" is exactly "this Pod is ready for clients".
+          # accepts connections" is exactly "this Pod is ready for clients". Every
+          # probe is a real connection, so it shows up in the server log as a
+          # Connected / Client disconnected pair; every 10 seconds keeps that quiet.
           readinessProbe:
             tcpSocket:
               port: 5454
             initialDelaySeconds: 2
-            periodSeconds: 3
+            periodSeconds: 10
           resources:
             requests:
               cpu: 100m
