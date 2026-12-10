@@ -70,6 +70,40 @@ def pick_server_id():
 SERVER_ID = pick_server_id()
 
 
+def read_burn_ms():
+	"""
+	Milliseconds of CPU to burn before each reply (simulated load for the HPA demo).
+	Unset means 0 (off). A non-numeric or negative value also means 0, with a
+	warning, so a typo in "helm upgrade --set" cannot crash the server.
+	"""
+	raw = os.environ.get("BURN_MS", "0")
+	try:
+		burn_ms = int(raw)
+	except ValueError:
+		print(f"WARNING: BURN_MS={raw!r} is not a number, using 0")
+		return 0
+	if burn_ms < 0:
+		print(f"WARNING: BURN_MS={burn_ms} is negative, using 0")
+		return 0
+	return burn_ms
+
+
+BURN_MS = read_burn_ms()
+
+
+def burn_cpu():
+	"""
+	Busy-loop until this thread has used BURN_MS of CPU time. thread_time() stops
+	while the Pod is throttled or the thread waits for the GIL, so each command
+	costs the full BURN_MS of CPU, whatever the CPU limit.
+	"""
+	if BURN_MS == 0:
+		return
+	end = time.thread_time() + BURN_MS / 1000
+	while time.thread_time() < end:
+		pass
+
+
 def clean_client_line(raw_line):
 	"""
 	Remove Telnet protocol bytes and non-printing ASCII controls
@@ -146,6 +180,8 @@ def describe_ttl(pttl):
 
 
 def handle_command(line):
+	# Runs once per command, never for a readiness probe (it connects and sends nothing).
+	burn_cpu()
 	try:
 		words = line.decode("utf-8").split()
 		if not words:
@@ -332,6 +368,7 @@ def handle_sigterm(signum, frame):
 
 def start_server():
 	print(f"Server id: {SERVER_ID}")
+	print(f"Burn per command: {BURN_MS} ms" + (" (off)" if BURN_MS == 0 else ""))
 	wait_for_redis()
 	preload_zone_file()
 	with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:

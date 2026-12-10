@@ -58,7 +58,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: dns
-          image: gupnish/dnsd:2.0
+          image: gupnish/dnsd:3.0
           # The image is built on this machine and never pushed to a registry, so
           # Kubernetes must not try to pull it (see "Kubernetes" in the README).
           imagePullPolicy: Never

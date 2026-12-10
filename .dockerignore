@@ -11,3 +11,5 @@ PROMPTS.md
 README.md
 claude.md
 CLAUDE.md
+helm/
+k8s/

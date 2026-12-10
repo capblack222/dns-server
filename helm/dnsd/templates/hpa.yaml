@@ -1,0 +1,30 @@
+{{- if .Values.hpa.enabled }}
+# Scales the server Deployment on CPU. Utilization is CPU use divided by the CPU
+# request (server.resources.requests.cpu), averaged over the server Pods.
+# Needs metrics-server; without it "kubectl get hpa" shows <unknown>.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "dnsd.fullname" . }}-server
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "dnsd.fullname" . }}-server
+  minReplicas: {{ .Values.hpa.minReplicas }}
+  maxReplicas: {{ .Values.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      # How long CPU must stay low before replicas are removed.
+      stabilizationWindowSeconds: {{ .Values.hpa.scaleDownStabilizationSeconds }}
+{{- end }}

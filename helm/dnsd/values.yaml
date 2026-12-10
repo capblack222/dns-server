@@ -1,0 +1,60 @@
+# Every resource is named after the release: <release>-redis, <release>-server,
+# <release>-client. The README always installs with the release name "dnsd".
+
+image:
+  repository: gupnish/dnsd
+  tag: "3.0"
+  # The image is built on this machine and never pushed, so Kubernetes must use the
+  # local copy (Docker Desktop's kubeadm cluster shares Docker's image store).
+  pullPolicy: Never
+
+redis:
+  image: redis:7.4
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+
+server:
+  # Milliseconds of CPU burned before each reply (simulated load). 0 = off.
+  # Turn the load on with: helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=50
+  burnMs: 0
+  port: 5454
+  # Clients on the laptop connect to localhost:30054.
+  nodePort: 30054
+  # Used only when hpa.enabled is false; otherwise the HPA owns the replica count.
+  replicas: 1
+  readinessPeriodSeconds: 3
+  # The HPA measures CPU use against the request, not the limit:
+  # 50% of 100m means scaling starts at about 50m per Pod.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+client:
+  # 1 for the no-load phase, 3 to drive the scale-up, 0 to stop the load.
+  replicas: 1
+  # Must have a one-line reply (not LIST). Zone records never expire.
+  command: "RESOLVE example.com A"
+  intervalSeconds: 1
+  # The Service balances per connection, so clients reconnect to reach new Pods.
+  reconnectSeconds: 30
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 50
+  # The default is 300 s, which is too slow to show scale-down in a demo.
+  scaleDownStabilizationSeconds: 60

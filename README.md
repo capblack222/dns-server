@@ -5,6 +5,30 @@ A small DNS-style name server that runs over TCP and speaks a simple line-based 
 
 This is a course project for ENPM631 (Advanced Networking). The server is stateless: records live in Redis, not in the server process, so any number of server replicas can answer any client. Every reply carries a server-id, so a client can see which replica answered. The code is Python, and the only third-party package is `redis-py`.
 
+The final phase packages everything as a Helm chart: Redis, the server, a long-running client, and a HorizontalPodAutoscaler that adds server replicas when CPU rises and removes them when it falls. The load is simulated on the server side and switched on and off with `helm upgrade`. See [Final phase: Helm chart and autoscaling](#final-phase-helm-chart-and-autoscaling).
+
+## Quick start (final phase)
+
+Docker Desktop with Kubernetes enabled, `helm`, and a working `kubectl top nodes` (metrics-server) are required. Full steps and expected output are in the final-phase section.
+
+```bash
+docker build -t gupnish/dnsd:3.0 .
+helm install dnsd helm/dnsd
+kubectl get pods,svc,hpa
+kubectl logs -f -l app.kubernetes.io/component=client --prefix      # client-server conversation
+
+# load on: the HPA scales the server up
+helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=50 --set client.replicas=3
+kubectl get hpa dnsd-server -w
+
+# load off: the HPA scales the server back to 1
+helm upgrade dnsd helm/dnsd --reuse-values --set client.replicas=0
+
+helm uninstall dnsd
+```
+
+The sections below the final-phase section describe the earlier weeks (local run, Docker and Compose, plain Kubernetes manifests) and are kept as they were.
+
 ## Files
 
 ```
@@ -263,6 +287,8 @@ These screenshots were taken with the first version of the server (before the se
 
 ## Docker and Compose
 
+> **Note (final phase):** the image is now `gupnish/dnsd:3.0` (it adds `loop_client.py`), and `compose.yaml` uses that tag. Replace `2.0` with `3.0` in the commands below.
+
 The image tag is pinned to `gupnish/dnsd:2.0` (never `latest`). The same tag is used in the build command, `compose.yaml` and this README. The base image is `python:3.12-slim`, and Redis is `redis:7.4`.
 
 ### Build and run the image
@@ -351,6 +377,8 @@ These screenshots were taken with the first version (image `1.0`, no Redis servi
 | [`Compose-Network-Ports.png`](demo/Phase-1-ss/Compose-Network-Ports.png) | `docker compose ps -a` and `docker network ls`: the published port, the client's `Exited (0)` status and the `dnsd_dnsnet` network |
 
 ## Kubernetes
+
+> **Note (final phase):** `deployment.yaml` and `service.yaml` have moved into the `k8s/` folder (use `k8s/deployment.yaml` and `k8s/service.yaml` in the commands below), and they now use the image `gupnish/dnsd:3.0`. The final phase deploys with the Helm chart instead; see [Final phase: Helm chart and autoscaling](#final-phase-helm-chart-and-autoscaling).
 
 The same server runs as a stateless Kubernetes Service on Docker Desktop's Kubernetes. Four objects make it up:
 
@@ -519,6 +547,292 @@ Package the submission (from the folder that contains the project folder):
 
 ```bash
 COPYFILE_DISABLE=1 tar --exclude='.git' --exclude='.venv' --exclude='.DS_Store' --exclude='__pycache__' --exclude='claude.md' -czf ENPM631-week12.tar.gz ENPM631-DNS
+```
+
+## Final phase: Helm chart and autoscaling
+
+The same DNS server, now deployed with one Helm chart. The server starts with one replica and a small CPU request and limit. When clients send commands while the simulated load is on, CPU rises above the target, and the HorizontalPodAutoscaler (HPA) adds server replicas. When the load stops, it removes them again. Because records live in Redis, every replica answers every client the same way.
+
+### What changed since Week 12
+
+| Change | Where |
+|---|---|
+| Simulated CPU load per command, switched by the `BURN_MS` environment variable (default 0 = off) | `server.py` |
+| A long-running client that sends a command every second and reconnects every 30 seconds | `loop_client.py` (new) |
+| The image includes `loop_client.py`; tag `gupnish/dnsd:3.0` | `Dockerfile`, `compose.yaml`, `k8s/deployment.yaml` |
+| A Helm chart with Redis, server, client, Service and HPA | `helm/dnsd/` (new) |
+| The Week 12 manifests moved | `k8s/deployment.yaml`, `k8s/service.yaml` |
+
+```
+.
+├── server.py  client.py  headless.py  loop_client.py  zone.txt  requirements.txt
+├── Dockerfile  compose.yaml
+├── k8s/                     # Week 12 plain manifests
+│   ├── deployment.yaml
+│   └── service.yaml
+├── helm/dnsd/               # the Helm chart
+│   ├── Chart.yaml           # chart dnsd 0.1.0, appVersion 3.0
+│   ├── values.yaml          # every setting in one place
+│   └── templates/
+│       ├── _helpers.tpl     # name and label helpers
+│       ├── redis.yaml       # Redis Deployment + ClusterIP Service
+│       ├── server.yaml      # server Deployment
+│       ├── service.yaml     # server NodePort Service
+│       ├── client.yaml      # loop_client.py Deployment
+│       ├── hpa.yaml         # HorizontalPodAutoscaler for the server
+│       └── NOTES.txt        # printed after install and upgrade
+├── dnsd-0.1.0.tgz           # packaged chart (helm package helm/dnsd)
+└── demo/Phase-3-ss/         # final-phase screenshots
+```
+
+### Prerequisites
+
+1. Docker Desktop with Kubernetes enabled, and `kubectl` pointed at it:
+
+   ```bash
+   kubectl config use-context docker-desktop
+   kubectl get nodes
+   ```
+
+2. Helm 3 (`helm version`).
+
+3. **metrics-server.** The HPA reads Pod CPU from it. Check that both of these print CPU and memory numbers:
+
+   ```bash
+   kubectl top nodes
+   kubectl top pods -A
+   ```
+
+4. The Week 12 objects removed, because they use the same NodePort (30054):
+
+   ```bash
+   kubectl delete -f k8s/service.yaml -f k8s/deployment.yaml --ignore-not-found
+   ```
+
+5. The image built on this machine. Docker Desktop's Kubernetes (kubeadm cluster type) shares Docker's image store, so the chart uses `imagePullPolicy: Never` and the image is never pushed:
+
+   ```bash
+   docker build -t gupnish/dnsd:3.0 .
+   ```
+
+### What the chart contains
+
+| Template | Kubernetes object | Purpose |
+|---|---|---|
+| `redis.yaml` | Deployment + Service `dnsd-redis` (ClusterIP 6379) | Holds every record; reachable only inside the cluster |
+| `server.yaml` | Deployment `dnsd-server` | The DNS server: CPU request 100m, limit 250m, readiness probe every 3 s |
+| `service.yaml` | Service `dnsd-server` (NodePort 5454 → 30054) | Clients inside the cluster use the name `dnsd-server`; the laptop uses `localhost:30054` |
+| `client.yaml` | Deployment `dnsd-client` | Runs `loop_client.py`; its replica count is the load dial |
+| `hpa.yaml` | HorizontalPodAutoscaler `dnsd-server` | Scales `dnsd-server` between 1 and 5 replicas at 50% average CPU |
+
+**Names.** Helm builds every name from the release name: `<release>-redis`, `<release>-server`, `<release>-client`. This README always installs the release as `dnsd`, so the names above are fixed. The server's `REDIS_HOST` and the client's `LOOP_HOST` are built by the same template helper as the Service names, so they always match whatever the release is called.
+
+**Labels.** Every Pod carries `app.kubernetes.io/instance=<release>` and `app.kubernetes.io/component=redis|server|client`. The server Service selects only `component=server`, so client connections never land on Redis or on a client Pod.
+
+**Service links.** Every Pod sets `enableServiceLinks: false`, so Kubernetes does not inject variables such as `<SERVICE>_PORT=tcp://...` that could collide with the program's own settings (the Week 12 `REDIS_PORT` crash).
+
+### Settings (`values.yaml`)
+
+| Key | Default | What it controls |
+|---|---|---|
+| `image.repository` / `image.tag` | `gupnish/dnsd` / `"3.0"` | The image for the server and client |
+| `image.pullPolicy` | `Never` | Use the locally built image |
+| `redis.image` | `redis:7.4` | The Redis image |
+| `server.burnMs` | `0` | CPU milliseconds burned per command (0 = no load) |
+| `server.resources` | request 100m CPU / 64Mi, limit 250m CPU / 128Mi | The HPA measures CPU against the request |
+| `server.nodePort` | `30054` | The port on the laptop |
+| `server.readinessPeriodSeconds` | `3` | How often Kubernetes checks that a server Pod is ready |
+| `client.replicas` | `1` | Number of looping clients (1 calm, 3 for load, 0 to stop) |
+| `client.command` | `RESOLVE example.com A` | The command each client repeats |
+| `client.intervalSeconds` / `client.reconnectSeconds` | `1` / `30` | Seconds between commands / seconds per connection |
+| `hpa.enabled` | `true` | When false, `server.replicas` sets a fixed count |
+| `hpa.minReplicas` / `hpa.maxReplicas` | `1` / `5` | The HPA's range |
+| `hpa.targetCPUUtilizationPercentage` | `50` | Target average CPU, as a percentage of the request |
+| `hpa.scaleDownStabilizationSeconds` | `60` | How long CPU must stay low before replicas are removed (Kubernetes default: 300) |
+
+Any of these can be changed at install or upgrade time with `--set key=value`.
+
+### How the load works
+
+The load is generated **on the server side**. The protocol is unchanged: there is no special load command.
+
+- **`BURN_MS`.** The server reads this environment variable once at startup and prints it (`Burn per command: 50 ms`). Before answering each command, it busy-loops until it has used that many milliseconds of CPU. With 0 (the default) it does nothing.
+- **Bad values cannot crash the server.** A non-numeric or negative value prints a warning (`WARNING: BURN_MS='abc' is not a number, using 0`) and the server runs with no burn, so a typo in `--set` during the demo is harmless.
+- **CPU time, not wall-clock time.** The loop measures `time.thread_time()`, the CPU time used by this thread only. It stops counting while the Pod is throttled at its 250m limit or the thread waits for Python's GIL, so `BURN_MS=50` really costs 50 ms of CPU per command. A wall-clock timer (`time.monotonic()`) would count paused time too, so a throttled Pod would use less CPU than intended and the HPA would see less load than planned. A `time.sleep()` would use no CPU at all.
+- **The readiness probe never burns.** The probe opens a TCP connection and closes it without sending a command. The burn runs inside `handle_command`, which runs only when a command arrives, so idle Pods stay idle.
+- **Switching it on and off.** `helm upgrade --set server.burnMs=50` changes the server Pod's environment, so Kubernetes replaces the server Pods with new ones that start with the new value. The replica count is not part of the chart while the HPA is on, so the upgrade does not reset what the HPA chose.
+
+### The looping client
+
+`loop_client.py` runs in the `dnsd-client` Deployment and never exits by itself. Its settings are environment variables, which the chart fills from `client.*`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOOP_HOST` | `localhost` (chart: `dnsd-server`) | The server's host name |
+| `LOOP_PORT` | `5454` | The server's port |
+| `LOOP_COMMAND` | `RESOLVE example.com A` | A command with a one-line reply |
+| `LOOP_INTERVAL` | `1` | Seconds between commands |
+| `LOOP_RECONNECT` | `30` | Seconds before it opens a new connection |
+
+- Every reply is printed with a timestamp, and the reply ends with the id of the Pod that answered, so `kubectl logs` shows the conversation.
+- **Why it reconnects.** The Service balances connections, not commands. A client that kept one connection forever would stay on the first server Pod, and Pods added by the HPA would get no load. Reconnecting every 30 seconds spreads the clients over all ready Pods.
+- **It survives server failures.** A refused, reset or timed-out connection (5 s timeout), or the server closing the connection, prints one line and retries after 1 second. This covers scale-down, `helm upgrade` replacing the server Pods, and a deleted Pod.
+- **It stops at once on SIGTERM.** As PID 1 in a container, Python ignores SIGTERM by default, so without a handler `--set client.replicas=0` would leave the clients sending load for the 30-second grace period.
+- The names start with `LOOP_` rather than `DNS_`, so they can never collide with variables Kubernetes injects for a Service.
+
+### How the HPA decides
+
+Every 15 seconds the HPA reads the server Pods' CPU from metrics-server and computes:
+
+```
+utilization      = average CPU used per Pod / CPU request (100m)
+desired replicas = ceil(current replicas × utilization / target (50%))
+```
+
+The target of 50% of a 100m request means about **50m of CPU per Pod**. The demo load is 3 clients × 1 command per second × 50 ms of CPU = **150m** in total, so the HPA should settle near `ceil(150m / 50m)` = **3 replicas**, below the maximum of 5. Scale-up happens as soon as the average is above the target. Scale-down waits until CPU has stayed low for 60 seconds (`hpa.scaleDownStabilizationSeconds`), so the count does not jump up and down.
+
+### Demo
+
+Use four terminals: one for commands, one for `kubectl get hpa dnsd-server -w`, one for `kubectl get pods -l app.kubernetes.io/component=server -w`, and one for the client logs.
+
+#### 1. Install (no load)
+
+```bash
+helm lint helm/dnsd
+helm install dnsd helm/dnsd
+kubectl get pods,svc,hpa
+```
+
+All three Pods (`dnsd-redis`, `dnsd-server`, `dnsd-client`) should be `1/1 Running`, the `dnsd-server` Service should show `5454:30054/TCP`, and the HPA should show `1` replica. The HPA's CPU column can read `<unknown>` for the first minute while metrics-server collects its first sample.
+
+#### 2. The application running and talking
+
+```bash
+kubectl logs -l app.kubernetes.io/component=server --prefix --tail=-1 | head
+kubectl logs -f -l app.kubernetes.io/component=client --prefix
+python3 headless.py localhost 30054 "RESOLVE example.com A"
+```
+
+The server log starts with `Server id: dnsd-server-...`, `Burn per command: 0 ms (off)` and the zone load. The client log shows one line per second, such as `RESOLVE example.com A -> ANSWER example.com A 192.0.2.10 ttl=never id=dnsd-server-...`. The laptop client gets the same answer through the NodePort. `kubectl get hpa` shows low CPU (a few percent of the 50% target) and 1 replica.
+
+#### 3. Load on: scale up
+
+```bash
+helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=50 --set client.replicas=3
+kubectl get hpa dnsd-server -w
+kubectl top pods -l app.kubernetes.io/component=server
+```
+
+The upgrade replaces the server Pod (the replica count stays 1), and the clients print a short `Connection problem ... retrying` while that happens. The new Pod logs `Burn per command: 50 ms`. Within about a minute the HPA's CPU column climbs above 50%, and its replica count rises toward 3. In the client logs, the `id=` values change as clients reconnect to the new Pods.
+
+#### 4. Statelessness: several servers share one store
+
+While three server Pods are running, register a record through one connection and resolve it through many new connections:
+
+```bash
+python3 headless.py localhost 30054 "REGISTER demo.lab.local A 10.0.0.5 600"
+for i in $(seq 1 6); do python3 headless.py localhost 30054 "RESOLVE demo.lab.local A"; done | grep ANSWER
+```
+
+Every line shows `10.0.0.5`, while the `id=` values name different Pods: the record was written by one Pod and is answered by the others, because it lives in Redis. Then delete one server Pod and resolve again:
+
+```bash
+kubectl get pods -l app.kubernetes.io/component=server
+kubectl delete pod <one-dnsd-server-pod>
+python3 headless.py localhost 30054 "RESOLVE demo.lab.local A"
+```
+
+The record is still there, and the Deployment starts a replacement Pod. No Pod held anything another Pod needs. The Service uses `sessionAffinity: None`, because no client has to return to the same Pod.
+
+#### 5. Load off: scale down
+
+```bash
+helm upgrade dnsd helm/dnsd --reuse-values --set client.replicas=0
+kubectl get hpa dnsd-server -w
+```
+
+The clients stop at once, and the server Pods are not restarted, because only the client Deployment changed. CPU falls to near 0%, and after 60 seconds of low CPU the HPA reduces the server to 1 replica. Connections still open on a removed Pod are dropped; the looping client would reconnect by itself.
+
+To return to the calm state with one client and no burn (this restarts the server Pod):
+
+```bash
+helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=0 --set client.replicas=1
+```
+
+#### 6. History and clean up
+
+```bash
+helm history dnsd
+helm uninstall dnsd
+```
+
+`helm history` lists every revision (install, load on, load off) with its status. `helm uninstall` removes every object the chart created.
+
+### Final-phase demo screenshots
+
+Screenshots are in [`demo/Phase-3-ss/`](demo/Phase-3-ss/):
+
+| Screenshot | Shows |
+|---|---|
+| [`Helm-1a-Install.png`](demo/Phase-3-ss/Helm-1a-Install.png) | `helm lint` (0 charts failed) and `helm install dnsd helm/dnsd` (revision 1) with the NOTES output |
+| [`Helm-1b-Objects.png`](demo/Phase-3-ss/Helm-1b-Objects.png) | `kubectl get pods,svc,hpa` right after the install: the Redis, server and client Pods `1/1 Running`, Service `dnsd-server` as NodePort `5454:30054/TCP`, and the HPA at 1 replica (CPU still `<unknown>` before the first metrics sample) |
+| [`Helm-2a-Logs.png`](demo/Phase-3-ss/Helm-2a-Logs.png) | Server log with connections arriving, and the client log: one `RESOLVE example.com A` per second, each `ANSWER` ending in `id=dnsd-server-...` |
+| [`Helm-2b-Laptop-Client.png`](demo/Phase-3-ss/Helm-2b-Laptop-Client.png) | The laptop client resolving `example.com` through the NodePort (`localhost:30054`), answered by the same server Pod |
+| [`Helm-3-HPA-Idle.png`](demo/Phase-3-ss/Helm-3-HPA-Idle.png) | No load: the HPA at `cpu: 2%/50%` with 1 replica, and `kubectl top pods` showing a few millicores per Pod |
+| [`Helm-4-Load-On.png`](demo/Phase-3-ss/Helm-4-Load-On.png) | Load on with `helm upgrade --reuse-values --set server.burnMs=50 --set client.replicas=3` (NOTES: `Burn per command: 50 ms, clients: 3`), then `kubectl get hpa -w`: CPU 2% → 134%, and the HPA scales the server from 1 to 3 replicas, settling at 44% |
+| [`Helm-5-Scaled-Pods.png`](demo/Phase-3-ss/Helm-5-Scaled-Pods.png) | Three server Pods `1/1` and `kubectl top pods`: the CPU is uneven between them, because each client stays on one Pod until it reconnects |
+| [`Helm-6-Stateless.png`](demo/Phase-3-ss/Helm-6-Stateless.png) | Three clients answered by three different server Pods (`id=` values `...7fqxp`, `...8zk9p`, `...bwsz2`), all with the same answer |
+| [`Helm-7-Delete-Pod.png`](demo/Phase-3-ss/Helm-7-Delete-Pod.png) | One server Pod deleted while the clients run; the Deployment starts a replacement (5 s old), and the other Pods keep serving |
+| [`Helm-8-Load-Off.png`](demo/Phase-3-ss/Helm-8-Load-Off.png) | Load off with `helm upgrade --reuse-values --set client.replicas=0` (NOTES: `Burn per command: 50 ms, clients: 0`), then `kubectl get hpa -w`: CPU falls to 1%, and after the 60 s stabilization window the HPA scales from 3 replicas to 1 |
+| [`Helm-9-History.png`](demo/Phase-3-ss/Helm-9-History.png) | `helm history dnsd`: revision 1 (install), 2 (load on) and 3 (load off) |
+
+Shots 4 and 8 come from a second full run of the same steps (install, load on, load off), because the first run's load-off upgrade was missing `--reuse-values`. The other shots come from the first run, so the Pod names differ between them.
+
+### Considered alternative: a client-triggered BURN command
+
+I first designed the load as a new protocol command, `BURN <ms>`, sent by a separate load-client Deployment. It had advantages: the load starts and stops without restarting any server Pod, and the readiness probe can never trigger it. I did not use it, because the professor asked for the load to be generated on the server side and `helm upgrade --set` was the method taught in class. The server-side setting also keeps the DNS protocol unchanged.
+
+### Final-phase limitations
+
+- Redis is a single instance with no persistence, and the HPA does not scale it. Restarting Redis empties the store, and the zone records return only when a server Pod starts (`kubectl rollout restart deployment/dnsd-server`).
+- The burn is simulated load, not real DNS work, and it makes every reply slower by at least `BURN_MS`, more when the Pod is throttled at its CPU limit.
+- Connections stay on one Pod. Balancing happens only when clients reconnect, so new Pods take up to `client.reconnectSeconds` to receive load.
+- Scale-down drops the open connections on the removed Pods. The server exits at once on SIGTERM and does not drain them.
+- Changing `server.burnMs` restarts the server Pods. Do not mix `kubectl scale` with `helm upgrade`: the HPA owns the server's replica count.
+- The chart expects the image in Docker Desktop's local image store (`imagePullPolicy: Never`). On a cluster that cannot see local images (such as the kind cluster type), push the image and set `--set image.pullPolicy=IfNotPresent`.
+
+### Final-phase troubleshooting
+
+| What you see | Likely cause and fix |
+|---|---|
+| HPA shows `<unknown>/50%` | metrics-server is missing or has no sample yet (wait a minute and check `kubectl top pods`), or the server Pods have no CPU request |
+| `helm install` fails: port 30054 already allocated | The Week 12 `dns` Service is still running: `kubectl delete -f k8s/service.yaml -f k8s/deployment.yaml` |
+| Pods in `ErrImageNeverPull` | The image `gupnish/dnsd:3.0` was not built on this machine, or the cluster cannot see local images |
+| Server Pod in `CrashLoopBackOff` with `Could not reach Redis` | The Redis Pod is not ready yet (`kubectl get pods`); the server waits 60 s, then restarts |
+| Load is on but replicas stay at 1 | The server log does not show `Burn per command: 50 ms` (check for a `WARNING`), or `client.replicas` is 0 |
+| Replicas go straight to 5 | The load is too high for the 250m limit: lower `server.burnMs` or `client.replicas` |
+| Client logs show `NXDOMAIN` for `example.com` | Redis restarted and lost the zone records: `kubectl rollout restart deployment/dnsd-server` |
+
+### Package and submit
+
+Package the chart (this creates `dnsd-0.1.0.tgz`, which can be installed directly with `helm install dnsd dnsd-0.1.0.tgz`):
+
+```bash
+helm lint helm/dnsd
+helm package helm/dnsd
+```
+
+Check that no `latest` tag is used anywhere, and that the files are readable by others (`tar` keeps permissions):
+
+```bash
+grep -rn "latest" --include='*.yaml' --include='Dockerfile' --include='*.tpl' .
+chmod -R u+rwX,go+rX .
+```
+
+Create the tarball from the folder that contains the project folder:
+
+```bash
+COPYFILE_DISABLE=1 tar --exclude='.git' --exclude='.venv' --exclude='.DS_Store' --exclude='__pycache__' --exclude='claude.md' -czf ENPM631-final.tar.gz ENPM631-DNS
 ```
 
 ## AI prompts

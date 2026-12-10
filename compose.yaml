@@ -7,7 +7,7 @@ services:
       - dnsnet
 
   dns-server:
-    image: gupnish/dnsd:2.0
+    image: gupnish/dnsd:3.0
     build: .
     environment:
       REDIS_HOST: redis
@@ -21,7 +21,7 @@ services:
 
 
   client:
-    image: gupnish/dnsd:2.0
+    image: gupnish/dnsd:3.0
     build: .
     command:
       - python

@@ -13,8 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Run as a non-root user.
 RUN useradd --create-home --shell /usr/sbin/nologin dnsuser
 
-# COPY server.py client.py headless.py zone.txt ./
-COPY --chown=dnsuser:dnsuser server.py client.py headless.py zone.txt ./
+COPY --chown=dnsuser:dnsuser server.py client.py headless.py loop_client.py zone.txt ./
 
 USER dnsuser
 

@@ -1,0 +1,53 @@
+# Redis keeps every record, so the server Pods hold no state of their own and any
+# replica can answer any client. One instance, no persistence, not scaled by the HPA.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnsd.fullname" . }}-redis
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dnsd.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        {{- include "dnsd.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: redis
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+---
+# Reachable only inside the cluster. The server finds it through REDIS_HOST.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dnsd.fullname" . }}-redis
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dnsd.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      protocol: TCP
+      port: 6379
+      targetPort: 6379

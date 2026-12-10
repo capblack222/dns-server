@@ -1,0 +1,23 @@
+# The server Service. Clients inside the cluster use its name (<release>-server),
+# and NodePort also publishes it on the laptop at localhost:<server.nodePort>.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dnsd.fullname" . }}-server
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: NodePort
+  selector:
+    {{- include "dnsd.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  # Connections are spread across the ready Pods one by one. No sticky sessions:
+  # the replicas share their records through Redis, so none are needed.
+  sessionAffinity: None
+  ports:
+    - name: dns
+      protocol: TCP
+      port: {{ .Values.server.port }}
+      targetPort: {{ .Values.server.port }}
+      nodePort: {{ .Values.server.nodePort }}

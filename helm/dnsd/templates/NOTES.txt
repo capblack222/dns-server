@@ -1,0 +1,26 @@
+{{- $name := include "dnsd.fullname" . -}}
+DNS server installed as release "{{ .Release.Name }}".
+
+Deployments: {{ $name }}-redis, {{ $name }}-server, {{ $name }}-client
+Burn per command: {{ .Values.server.burnMs }} ms, clients: {{ .Values.client.replicas }}
+
+Check that everything is running:
+  kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+Watch the client-server conversation (each reply ends with the server id):
+  kubectl logs -f -l app.kubernetes.io/component=client --prefix
+
+Query it from the laptop:
+  python headless.py localhost {{ .Values.server.nodePort }} "RESOLVE example.com A"
+{{- if .Values.hpa.enabled }}
+
+Watch the autoscaler (in separate terminals):
+  kubectl get hpa {{ $name }}-server -w
+  kubectl get pods -l app.kubernetes.io/component=server -w
+
+Turn the load on:
+  helm upgrade {{ .Release.Name }} helm/dnsd --reuse-values --set server.burnMs=50 --set client.replicas=3
+
+Turn the load off (replicas fall back to {{ .Values.hpa.minReplicas }} after about {{ .Values.hpa.scaleDownStabilizationSeconds }} s of low CPU):
+  helm upgrade {{ .Release.Name }} helm/dnsd --reuse-values --set client.replicas=0
+{{- end }}

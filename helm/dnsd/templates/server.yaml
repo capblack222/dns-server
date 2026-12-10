@@ -1,0 +1,57 @@
+# The DNS server. It starts with one replica, and the HPA (hpa.yaml) adds and
+# removes replicas from CPU use.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnsd.fullname" . }}-server
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # With the HPA on, the chart must not set replicas, or every "helm upgrade" would
+  # reset the count the HPA chose. Without a value, the Deployment starts at 1.
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.server.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "dnsd.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "dnsd.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+    spec:
+      # Kubernetes would otherwise inject variables such as <SERVICE>_PORT=tcp://...
+      # for every Service, which can collide with the server's own settings.
+      enableServiceLinks: false
+      containers:
+        - name: server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.server.port }}
+          env:
+            # Built from the same helper as the Redis Service name, so the two
+            # always match whatever the release is called.
+            - name: REDIS_HOST
+              value: {{ include "dnsd.fullname" . }}-redis
+            # The first install may still be pulling the Redis image.
+            - name: REDIS_WAIT_SECONDS
+              value: "60"
+            - name: PORT
+              value: {{ .Values.server.port | quote }}
+            # Environment values must be strings, hence quote.
+            - name: BURN_MS
+              value: {{ .Values.server.burnMs | quote }}
+          # The server listens only after Redis answers, so "the port accepts
+          # connections" means "ready for clients". The probe sends no command,
+          # so it never triggers the CPU burn.
+          readinessProbe:
+            tcpSocket:
+              port: {{ .Values.server.port }}
+            initialDelaySeconds: 2
+            periodSeconds: {{ .Values.server.readinessPeriodSeconds }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}

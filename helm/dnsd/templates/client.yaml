@@ -1,0 +1,42 @@
+# Long-running clients (loop_client.py). Each sends a command every few seconds and
+# prints the reply with the server id, so "kubectl logs" shows the conversation.
+# More replicas means more load on the server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnsd.fullname" . }}-client
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: client
+spec:
+  replicas: {{ .Values.client.replicas }}
+  selector:
+    matchLabels:
+      {{- include "dnsd.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: client
+  template:
+    metadata:
+      labels:
+        {{- include "dnsd.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: client
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: client
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "loop_client.py"]
+          env:
+            # The server Service name, not localhost.
+            - name: LOOP_HOST
+              value: {{ include "dnsd.fullname" . }}-server
+            - name: LOOP_PORT
+              value: {{ .Values.server.port | quote }}
+            - name: LOOP_COMMAND
+              value: {{ .Values.client.command | quote }}
+            - name: LOOP_INTERVAL
+              value: {{ .Values.client.intervalSeconds | quote }}
+            - name: LOOP_RECONNECT
+              value: {{ .Values.client.reconnectSeconds | quote }}
+          resources:
+            {{- toYaml .Values.client.resources | nindent 12 }}

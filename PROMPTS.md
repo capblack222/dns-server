@@ -289,3 +289,201 @@ The smoke test worked fine, no further pressing issues were found and readme was
 
 **What I changed afterward:**
 Readme is in place and only minor cosmetic fixes were needed. I am now going to create a tar file of the project and submit it.
+
+---
+
+### 26. 2026-12-05
+
+> Hey there, Give me step by step things that I have to do. Also explain what has been asked. 
+>
+> Note that this project is the continuation of the work you have been doing in your homework the last few weeks.
+> 1. Assemble a helm chart that can be used to deploy the client and server deployments in a Kubernetes cluster. 
+> 2. The helm chart above includes the deployments for the server and client, a service that allow connections to the server from clients running inside the cluster, and HPA that scales the server, and anything else that your project needs.
+> 3. The deployment for the server starts with one replica and a small size resource request/limit and after the client(s) connect to the server, due to the load of the clients the cpu usage or other criteria increases above a threshold such that the HPA that is deployed in the cluster as part of the package kicks in and increases the number of replicas for the server. Make sure that through logs or any other mean you can display that your application is running and there is communication between the client and server. You should simulate load that will help you scale up/down the number of replicas for the server.
+> 4. You need to show that the application is stateless and if you have multiple servers running at the same time, they share the state between them.
+> 5. Please also prepare a few slides that explains what your project does, and how you made the application stateless and how you created the CPU loop or any other method you used to do the scaling, and be prepared to present your project in class (about 15 minutes).
+> 6. Include a readme file that explains the step by step instructions that I can use to run your application. Also include the AI prompts you used to build the project.
+> Please submit a tar file of your project including the source code (Java files), Dockerfile you used to build the container(s), Yaml files for deployment and service, and the helm package.
+
+**What I changed afterward:**
+Nothing in the code yet. Claude reviewed the project and gave a plan: a Helm chart (Redis, server, load-client, HPA), a load client that reconnects often, metrics-server as a prerequisite, a proof of statelessness across several replicas, and a 15-minute slide outline. It also pointed out gaps in the current files: no resource limits, no long-running client, no HPA, and the long-lived-connection problem with Kubernetes load balancing.
+
+---
+
+### 27. 2026-12-07
+
+> Also, just letting you know, that I just have to create server load using loops when a client connects to show HPA in action. Now give the final plan of action. 
+
+**What I changed afterward:**
+Claude replaced the load-generator idea with a CPU loop inside the server that runs while a client is connected, and gave the final plan of action. It also pointed out three things to settle in the server code before the chart: the readiness probe makes a real connection every few seconds, a busy loop can delay replies, and long-lived connections stay on one Pod.
+
+---
+
+### 28. 2026-12-08
+
+> What if we want to remove that burn-load code from the client connection, and just demonstrate the client connection and talks between the server and client using the new deployment method? And then demo the burn-load thing and show the scaling in action? How do I do that? Give me step by step things to do. 
+
+**What I changed afterward:**
+Claude proposed making the CPU burn an explicit, opt-in step instead of something that happens on every connection: the plain client Deployment only talks to the server, and a second load-client Deployment (starting at 0 replicas) asks the server to burn CPU. Claude gave an updated step list and a two-part demo script.
+
+---
+
+### 29. 2026-12-08
+
+> So, in class professor asked to stick to adding the load on server side, so I do not really want to divert from that, but I can add this method to the readme, just to showcase that I did have this planned but because of the instructions, stuck with the generalized version of using the help update command. Because that was taught in class. Now give me the things that i need to implement step by step. also run /system-design skill
+
+**What I changed afterward:**
+The final action plan was defined and I started working on it. The plan is to implement the CPU burn on the server side, and then create a Helm chart that includes the server Deployment, a Service for clients, and an HPA that scales the server based on CPU usage. The client Deployment will connect to the server and trigger the CPU burn, demonstrating the scaling in action. The readme will include instructions for running the application and a note about the alternative load generation method.
+
+---
+
+### 30. 2026-12-08
+
+> Can you explain that difference again and which one would be a better choice? 
+> - time.monotonic() counts wall-clock time. If the Pod gets throttled mid-burn, the paused time still counts. So the Pod uses less than 50 ms of CPU per command and the reply is late.
+> - time.thread_time() counts CPU time used by this thread only. Paused time doesn't count, so BURN_MS=50 really means about 50 ms of CPU per command, whatever the limit.
+
+**What I changed afterward:**
+time.thread_time() is the better choice for this application because it accurately measures the CPU time used by the thread, regardless of any pauses or throttling that may occur. This ensures that the BURN_MS=50 setting truly reflects the intended CPU usage per command, leading to more predictable and consistent behavior in the server's load generation.
+
+---
+
+### 31. 2026-12-08
+
+> Why am i getting: Could not reach Redis at localhost:6379: Error 61 connecting to localhost:6379. Connection refused.
+
+**What I changed afterward:**
+As I was running the server.py file on my local machine, I was getting this error because the Redis server was not running on localhost:6379. I need to make sure that the Redis server is up and running before starting the server.py file. I can start the Redis server using the command `redis-server` in a separate terminal window.
+
+---
+
+### 32. 2026-12-08
+
+> Top had too many things, I did not see the server running in the list. Can you check it?
+
+**What I changed afterward:**
+Claude ran the test successfully and marked the step complete. It asked me six design questions about inputs, which command, the two timers, the socket timeout, which errors to catch, and SIGTERM.
+
+---
+
+### 33. 2026-12-08
+
+> For 1 about inputs, I believe the env vars are easier to set from the values.yaml file of helm's chart.
+> For 2 about the command, the pre-loaded records are a better choice because they do not expire.
+> For 3 about the timer, time.monotonic is a better choice, to track the actual elapsed time.
+> For 4 about the socket timeout, the timeout should be the throttled time plus the burn ms
+> For 5 about the errors, connection refused, a reset mid-read, and the server closing the connection.
+> And lastly, for SIGTERM, Yes, graceful crash is better.
+
+**What I changed afterward:**
+Claude agreed with my answers and marked the step complete. It also suggested that the client needs SIGTERM handler in order to stop the load at once instead of 30s later. 
+
+---
+
+### 34. 2026-12-09
+
+> Now tell me what is left to be done?
+
+**What I changed afterward:**
+Claude informed that Docker files still need to be updated and rebuilt and pushed to docker desktop before anything else. Then the helm chart needs to be created and tested. After that, the readme file needs to be updated with the new instructions for running the application. Finally, the slides need to be created for the presentation.
+
+---
+
+### 35. 2026-12-09
+
+> I built the image and verified it. Everything looks good. If the release name comes up, then the server on K8s will not be able too connect to the redis server and thus will break. So this needs to be handled in a way of adding the env var for redis service name and attach the release name there
+
+**What I changed afterward:**
+I was asked a question about the release name and how it affects the connection to the Redis server. I explained that the release name is used as a prefix for the service name in Kubernetes, and if the release name changes, the server will not be able to connect to the Redis server. To handle this, I suggested adding an environment variable for the Redis service name in the Helm chart, which can be set to include the release name. This way, the server will always be able to connect to the correct Redis service regardless of the release name. Claude agreed with this approach. Suggested a few more things to check and verify before proceeding with the helm chart implementation.
+
+---
+
+### 36. 2026-12-09
+
+> Can you implement the Helm chart for me and show me what has been done and explain it.
+
+**What I changed afterward:**
+Claude created a Helm chart with the following structure:
+- `Chart.yaml`: Contains metadata about the chart, such as name, version, and description
+- `values.yaml`: Contains default values for the chart, such as image repository, tag, and resource limits
+- `templates/`: Contains Kubernetes manifest templates for the server Deployment, Service, and HPA
+- `templates/service.yaml`: Defines the Service that exposes the server Deployment to clients within the cluster
+-`templates/server.yaml`: Defines the server Deployment, which includes the container image, resource requests/limits, and environment variables for connecting to Redis
+- `templates/client.yaml`: Defines the client Deployment, which connects to the server and triggers the CPU burn
+- `templates/redis.yaml`: Defines the Redis Deployment and Service, which stores DNS records and their TTLs
+- `templates/hpa.yaml`: Defines the HPA that scales the server Deployment based on CPU usage
+- `templates/_helpers.tpl`: Contains helper templates for generating names and labels
+- `templates/NOTES.txt`: Contains instructions for using the chart after installation
+
+---
+
+### 37. 2026-12-09
+
+> Can you first update the readme till this point, so i have good material in and also prep up for the presentation. Also point out a few things that I can mention while giving the demo. Give me the planned updates before updating the readme file. Log it.
+
+**What I changed afterward:**
+Claude suggested the plan of updates for the readme file, but I suggested a few changes on top of that and then discussed the same with Claude. 
+
+---
+
+### 38. 2026-12-09
+
+> So do not update the week 12 directly, let's add a new section for the current updates, what do you say? log it. Also give mt the next pending steps.
+
+**What I changed afterward:**
+I updated the readme file with a new section for the current updates, instead of modifying the week 12 section directly. This way, the history of the project is preserved and it is clear what has been done in each phase. The next pending steps are to test the Helm chart, verify that the server and client Deployments are working correctly, and then prepare the slides for the presentation.
+
+---
+
+### 39. 2026-12-09
+
+> To answer your question:
+> 1. Adding the comment saying that those two files are now moved inside the K8s folder is the way to go.
+> 2. Showing the statelessness in load phase would be a good choice, however I do not think I would need to demo that. But I surely can add it.
+> 3. What would the difference be like to include or not include the helm package output in the tar-ball? The newer package can be created when trying to deploy it in prof's side right?
+> 4. Yes, the deployment image needs to change to 3.0 image
+> 5. yes, that suggested tarball name is good to go.
+
+**What I changed afterward:**
+Claude agreed with most of my answers and suggested that I should include the helm package output in the tar-ball, as it will make it easier for the professor to deploy the application without having to build the chart from scratch. And also, asked me to showcase the statelessness in load phase during the demo, as it will demonstrate the robustness of the application and its ability to handle multiple clients and server replicas.
+
+---
+
+### 40. 2026-12-09
+
+> Give me the steps for testing and also the screenshots that I need to take. And yes, that one line note for the image build will be good.
+
+**What I changed afterward:**
+Claude gave me the steps for testing the Helm chart and the screenshots that I need to take during the demo. It also suggested adding a one-line note in the readme file about the image build, to indicate that the image has been built and pushed to Docker Desktop.
+
+---
+
+### 41. 2026-12-09
+
+> Why is it giving me this error, even though that server exists. Log it?
+> Error from server (NotFound): pods "dnsd-server-77f4bd66d9-8zk9" not found
+
+**What I changed afterward:**
+I logged the error and checked the status of the pod to ensure it was running correctly. I also verified that the namespace was correct and that I had the necessary permissions to access the pod. The mistake was one character missing in the pod name, which caused the error. After correcting the pod name, I was able to delete the pod successfully and a new one spun up almost immediately.
+
+---
+
+### 42. 2026-12-09
+
+> Just wanted to let you know, that #1 ss is in 2 parts, first with the lint and install command and the next with get pods svc details.
+> Same with #2 ss as well, the headless client is a part of another ss.
+> all others are as expected. Anything that needs to be fixed?
+
+**What I changed afterward:**
+Claude fixed the screenshots names order and the demo screenshots order in the readme file. 
+
+---
+
+### 43. 2026-12-09
+
+> okay, now what do i do for submission, am I good to go? 
+
+**What I changed afterward:**
+
+
+---
