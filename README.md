@@ -5,7 +5,7 @@ A small DNS-style name server that runs over TCP and speaks a simple line-based 
 
 This is a course project for ENPM631 (Advanced Networking). The server is stateless: records live in Redis, not in the server process, so any number of server replicas can answer any client. Every reply carries a server-id, so a client can see which replica answered. The code is Python, and the only third-party package is `redis-py`.
 
-The final phase packages everything as a Helm chart: Redis, the server, a long-running client, and a HorizontalPodAutoscaler that adds server replicas when CPU rises and removes them when it falls. The load is simulated on the server side and switched on and off with `helm upgrade`. See [Final phase: Helm chart and autoscaling](#final-phase-helm-chart-and-autoscaling).
+The final phase packages everything as a Helm chart: Redis, the server, a long-running client, and a HorizontalPodAutoscaler that adds server replicas when CPU rises and removes them when it falls. The load is simulated on the server side and switched on and off with `helm upgrade`. After the class presentation, a LoadBalancer Service was added so that clients outside the cluster have their own entry point (`localhost:2002` on Docker Desktop). See [Final phase: Helm chart and autoscaling](#final-phase-helm-chart-and-autoscaling).
 
 ## Quick start (final phase)
 
@@ -16,6 +16,7 @@ docker build -t gupnish/dnsd:3.0 .
 helm install dnsd helm/dnsd
 kubectl get pods,svc,hpa
 kubectl logs -f -l app.kubernetes.io/component=client --prefix      # client-server conversation
+python3 headless.py localhost 2002 "RESOLVE example.com A"           # laptop client through the LoadBalancer
 
 # load on: the HPA scales the server up
 helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=50 --set client.replicas=3
@@ -562,6 +563,7 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 | The image includes `loop_client.py`; tag `gupnish/dnsd:3.0` | `Dockerfile`, `compose.yaml`, `k8s/deployment.yaml` |
 | A Helm chart with Redis, server, client, Service and HPA | `helm/dnsd/` (new) |
 | The Week 12 manifests moved | `k8s/deployment.yaml`, `k8s/service.yaml` |
+| A LoadBalancer Service for clients outside the cluster, added after the presentation feedback (chart version 0.2.0) | `helm/dnsd/templates/service-lb.yaml` (new), `values.yaml` |
 
 ```
 .
@@ -571,17 +573,18 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 │   ├── deployment.yaml
 │   └── service.yaml
 ├── helm/dnsd/               # the Helm chart
-│   ├── Chart.yaml           # chart dnsd 0.1.0, appVersion 3.0
+│   ├── Chart.yaml           # chart dnsd 0.2.0, appVersion 3.0
 │   ├── values.yaml          # every setting in one place
 │   └── templates/
 │       ├── _helpers.tpl     # name and label helpers
 │       ├── redis.yaml       # Redis Deployment + ClusterIP Service
 │       ├── server.yaml      # server Deployment
-│       ├── service.yaml     # server NodePort Service
+│       ├── service.yaml     # server NodePort Service (used inside the cluster)
+│       ├── service-lb.yaml  # server LoadBalancer Service (for outside clients)
 │       ├── client.yaml      # loop_client.py Deployment
 │       ├── hpa.yaml         # HorizontalPodAutoscaler for the server
 │       └── NOTES.txt        # printed after install and upgrade
-├── dnsd-0.1.0.tgz           # packaged chart (helm package helm/dnsd)
+├── dnsd-0.2.0.tgz           # packaged chart (helm package helm/dnsd)
 └── demo/Phase-3-ss/         # final-phase screenshots
 ```
 
@@ -609,6 +612,8 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
    kubectl delete -f k8s/service.yaml -f k8s/deployment.yaml --ignore-not-found
    ```
 
+   Port 2002 must also be free on the laptop, because Docker Desktop binds the LoadBalancer Service there (`lsof -nP -iTCP:2002 -sTCP:LISTEN` prints nothing). Otherwise pick another port with `--set server.loadBalancerPort=<port>`.
+
 5. The image built on this machine. Docker Desktop's Kubernetes (kubeadm cluster type) shares Docker's image store, so the chart uses `imagePullPolicy: Never` and the image is never pushed:
 
    ```bash
@@ -621,13 +626,16 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 |---|---|---|
 | `redis.yaml` | Deployment + Service `dnsd-redis` (ClusterIP 6379) | Holds every record; reachable only inside the cluster |
 | `server.yaml` | Deployment `dnsd-server` | The DNS server: CPU request 100m, limit 250m, readiness probe every 3 s |
-| `service.yaml` | Service `dnsd-server` (NodePort 5454 → 30054) | Clients inside the cluster use the name `dnsd-server`; the laptop uses `localhost:30054` |
+| `service.yaml` | Service `dnsd-server` (NodePort 5454 → 30054) | Clients inside the cluster use the name `dnsd-server`; the laptop can also use `localhost:30054` |
+| `service-lb.yaml` | Service `dnsd-server-lb` (LoadBalancer 2002 → 5454) | The entry point for clients outside the cluster; on Docker Desktop, `localhost:2002` |
 | `client.yaml` | Deployment `dnsd-client` | Runs `loop_client.py`; its replica count is the load dial |
 | `hpa.yaml` | HorizontalPodAutoscaler `dnsd-server` | Scales `dnsd-server` between 1 and 5 replicas at 50% average CPU |
 
 **Names.** Helm builds every name from the release name: `<release>-redis`, `<release>-server`, `<release>-client`. This README always installs the release as `dnsd`, so the names above are fixed. The server's `REDIS_HOST` and the client's `LOOP_HOST` are built by the same template helper as the Service names, so they always match whatever the release is called.
 
-**Labels.** Every Pod carries `app.kubernetes.io/instance=<release>` and `app.kubernetes.io/component=redis|server|client`. The server Service selects only `component=server`, so client connections never land on Redis or on a client Pod.
+**Labels.** Every Pod carries `app.kubernetes.io/instance=<release>` and `app.kubernetes.io/component=redis|server|client`. Both server Services select only `component=server`, so client connections never land on Redis or on a client Pod.
+
+**Two Services, one set of Pods.** A Service is a stable address plus a label selector, and several Services can select the same Pods. `dnsd-server` is the internal entry point used by the client Deployment. `dnsd-server-lb` is the external one, for clients outside the cluster. Both use the same selector, so they reach the same server Pods, and because every record lives in Redis, a client gets the same answer whichever Service it came through. The LoadBalancer listens on port 2002 and forwards to the container's port 5454 (`targetPort`), so the server code did not change. On a cloud cluster, the provider would give it a public `EXTERNAL-IP`. On Docker Desktop, `EXTERNAL-IP` is `localhost` and the port is bound on the laptop. The three Service types build on each other (ClusterIP, then NodePort adds a node port, then LoadBalancer adds an external address), so `kubectl get svc` also shows an automatically assigned node port for `dnsd-server-lb`.
 
 **Service links.** Every Pod sets `enableServiceLinks: false`, so Kubernetes does not inject variables such as `<SERVICE>_PORT=tcp://...` that could collide with the program's own settings (the Week 12 `REDIS_PORT` crash).
 
@@ -640,7 +648,8 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 | `redis.image` | `redis:7.4` | The Redis image |
 | `server.burnMs` | `0` | CPU milliseconds burned per command (0 = no load) |
 | `server.resources` | request 100m CPU / 64Mi, limit 250m CPU / 128Mi | The HPA measures CPU against the request |
-| `server.nodePort` | `30054` | The port on the laptop |
+| `server.nodePort` | `30054` | The NodePort on the laptop |
+| `server.loadBalancerPort` | `2002` | The LoadBalancer Service's port (falls back to 2002 if set empty) |
 | `server.readinessPeriodSeconds` | `3` | How often Kubernetes checks that a server Pod is ready |
 | `client.replicas` | `1` | Number of looping clients (1 calm, 3 for load, 0 to stop) |
 | `client.command` | `RESOLVE example.com A` | The command each client repeats |
@@ -703,7 +712,7 @@ helm install dnsd helm/dnsd
 kubectl get pods,svc,hpa
 ```
 
-All three Pods (`dnsd-redis`, `dnsd-server`, `dnsd-client`) should be `1/1 Running`, the `dnsd-server` Service should show `5454:30054/TCP`, and the HPA should show `1` replica. The HPA's CPU column can read `<unknown>` for the first minute while metrics-server collects its first sample.
+All three Pods (`dnsd-redis`, `dnsd-server`, `dnsd-client`) should be `1/1 Running`, the `dnsd-server` Service should show `5454:30054/TCP`, the `dnsd-server-lb` Service should show `LoadBalancer` with `EXTERNAL-IP` `localhost` and `2002:<node port>/TCP`, and the HPA should show `1` replica. The HPA's CPU column can read `<unknown>` for the first minute while metrics-server collects its first sample.
 
 #### 2. The application running and talking
 
@@ -759,14 +768,39 @@ To return to the calm state with one client and no burn (this restarts the serve
 helm upgrade dnsd helm/dnsd --reuse-values --set server.burnMs=0 --set client.replicas=1
 ```
 
-#### 6. History and clean up
+#### 6. External clients through the LoadBalancer
+
+To show different Pods answering, raise the HPA's minimum to 3. This changes no environment variable, so the server Pods are not restarted, and no load is needed:
+
+```bash
+helm upgrade dnsd helm/dnsd --reuse-values --set hpa.minReplicas=3
+kubectl rollout status deployment/dnsd-server --timeout=120s
+kubectl get pods -l app.kubernetes.io/component=server
+kubectl get svc
+```
+
+`kubectl get svc` lists both server Services: `dnsd-server` (NodePort `5454:30054/TCP`) and `dnsd-server-lb` (LoadBalancer, `EXTERNAL-IP` `localhost`, `2002:<node port>/TCP`). Then use the LoadBalancer from the laptop:
+
+```bash
+python3 headless.py localhost 2002 "REGISTER lb.lab.local A 10.0.0.7 600"
+for i in $(seq 1 6); do python3 headless.py localhost 2002 "RESOLVE lb.lab.local A"; done | grep ANSWER
+python3 headless.py localhost 30054 "RESOLVE lb.lab.local A"
+```
+
+Every line shows `10.0.0.7`, with at least two different `id=` values, because each headless run opens a new connection. The last line asks through the NodePort Service and gets the same answer: both Services lead to the same Pods and the same Redis. Return to one replica afterwards:
+
+```bash
+helm upgrade dnsd helm/dnsd --reuse-values --set hpa.minReplicas=1
+```
+
+#### 7. History and clean up
 
 ```bash
 helm history dnsd
 helm uninstall dnsd
 ```
 
-`helm history` lists every revision (install, load on, load off) with its status. `helm uninstall` removes every object the chart created.
+`helm history` lists every revision (install, load on, load off, and the LoadBalancer step) with its status. `helm uninstall` removes every object the chart created.
 
 ### Final-phase demo screenshots
 
@@ -786,6 +820,9 @@ Screenshots are in [`demo/Phase-3-ss/`](demo/Phase-3-ss/):
 | [`Helm-8-Load-Off.png`](demo/Phase-3-ss/Helm-8-Load-Off.png) | Load off with `helm upgrade --reuse-values --set client.replicas=0` (NOTES: `Burn per command: 50 ms, clients: 0`), then `kubectl get hpa -w`: CPU falls to 1%, and after the 60 s stabilization window the HPA scales from 3 replicas to 1 |
 | [`Helm-9-History.png`](demo/Phase-3-ss/Helm-9-History.png) | `helm history dnsd`: revision 1 (install), 2 (load on) and 3 (load off) |
 
+| [`Helm-10a-LB-Service.png`](demo/Phase-3-ss/Helm-10a-LB-Service.png) | `helm upgrade --reuse-values --set hpa.minReplicas=3` with the NOTES showing the LoadBalancer commands, three server Pods `1/1`, and `kubectl get svc`: `dnsd-server` as NodePort `5454:30054/TCP` and `dnsd-server-lb` as LoadBalancer with `EXTERNAL-IP` `localhost` and `2002:<node port>/TCP` |
+| [`Helm-10b-LB-Clients.png`](demo/Phase-3-ss/Helm-10b-LB-Clients.png) | Laptop clients through `localhost:2002`: one `REGISTER`, then six `RESOLVE` calls answered by different server Pods with the same `10.0.0.7`, and the same answer through the NodePort `localhost:30054` |
+
 Shots 4 and 8 come from a second full run of the same steps (install, load on, load off), because the first run's load-off upgrade was missing `--reuse-values`. The other shots come from the first run, so the Pod names differ between them.
 
 ### Considered alternative: a client-triggered BURN command
@@ -799,6 +836,7 @@ I first designed the load as a new protocol command, `BURN <ms>`, sent by a sepa
 - Connections stay on one Pod. Balancing happens only when clients reconnect, so new Pods take up to `client.reconnectSeconds` to receive load.
 - Scale-down drops the open connections on the removed Pods. The server exits at once on SIGTERM and does not drain them.
 - Changing `server.burnMs` restarts the server Pods. Do not mix `kubectl scale` with `helm upgrade`: the HPA owns the server's replica count.
+- The LoadBalancer Service is always created; there is no value to switch it off. On Docker Desktop it binds `localhost:2002` on the laptop. On a cluster with no load-balancer provider (bare kubeadm, kind, minikube without `minikube tunnel`), its `EXTERNAL-IP` stays `<pending>`, and the NodePort or the internal Service still work.
 - The chart expects the image in Docker Desktop's local image store (`imagePullPolicy: Never`). On a cluster that cannot see local images (such as the kind cluster type), push the image and set `--set image.pullPolicy=IfNotPresent`.
 
 ### Final-phase troubleshooting
@@ -811,11 +849,13 @@ I first designed the load as a new protocol command, `BURN <ms>`, sent by a sepa
 | Server Pod in `CrashLoopBackOff` with `Could not reach Redis` | The Redis Pod is not ready yet (`kubectl get pods`); the server waits 60 s, then restarts |
 | Load is on but replicas stay at 1 | The server log does not show `Burn per command: 50 ms` (check for a `WARNING`), or `client.replicas` is 0 |
 | Replicas go straight to 5 | The load is too high for the 250m limit: lower `server.burnMs` or `client.replicas` |
+| `dnsd-server-lb` shows `EXTERNAL-IP <pending>` | The cluster has no load-balancer provider (see the limitations); use `localhost:30054` instead |
+| `connection refused` on `localhost:2002` | Another program holds port 2002 on the laptop (`lsof -nP -iTCP:2002 -sTCP:LISTEN`): stop it, or `helm upgrade dnsd helm/dnsd --reuse-values --set server.loadBalancerPort=<free port>` |
 | Client logs show `NXDOMAIN` for `example.com` | Redis restarted and lost the zone records: `kubectl rollout restart deployment/dnsd-server` |
 
 ### Package and submit
 
-Package the chart (this creates `dnsd-0.1.0.tgz`, which can be installed directly with `helm install dnsd dnsd-0.1.0.tgz`):
+Package the chart (this creates `dnsd-0.2.0.tgz`, which can be installed directly with `helm install dnsd dnsd-0.2.0.tgz`):
 
 ```bash
 helm lint helm/dnsd
