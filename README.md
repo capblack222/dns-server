@@ -28,7 +28,7 @@ helm upgrade dnsd helm/dnsd --reuse-values --set client.replicas=0
 helm uninstall dnsd
 ```
 
-The sections below the final-phase section describe the earlier weeks (local run, Docker and Compose, plain Kubernetes manifests) and are kept as they were.
+The sections between here and the final-phase section (which is at the end of this README) describe the earlier weeks (local run, Docker and Compose, plain Kubernetes manifests) and are kept as they were.
 
 ## Files
 
@@ -37,17 +37,22 @@ The sections below the final-phase section describe the earlier weeks (local run
 ├── server.py          # TCP server: one thread per client, records stored in Redis
 ├── client.py          # interactive client (REPL with line editing and history)
 ├── headless.py        # non-interactive client: host port "CMD1;CMD2;..." then exits
+├── loop_client.py     # long-running client used by the chart's client Deployment
 ├── zone.txt           # permanent records loaded at server startup
 ├── requirements.txt   # pinned Python dependency (redis-py)
-├── Dockerfile         # builds the server image (gupnish/dnsd:2.0)
+├── Dockerfile         # builds the image (gupnish/dnsd:3.0)
 ├── compose.yaml       # Redis + server + headless client on a user-defined network
-├── deployment.yaml    # Kubernetes: Redis and dns Deployments
-├── service.yaml       # Kubernetes: redis (ClusterIP) and dns (NodePort 30054) Services
+├── k8s/               # Week 12 plain Kubernetes manifests
+│   ├── deployment.yaml    # Redis and dns Deployments
+│   └── service.yaml       # redis (ClusterIP) and dns (NodePort 30054) Services
+├── helm/dnsd/         # final-phase Helm chart (see the final-phase section)
+├── dnsd-0.2.1.tgz     # the packaged Helm chart
 ├── .dockerignore
 ├── .gitignore
 ├── demo/
 │   ├── Phase-1-ss/    # screenshots of the shell and Compose demos
-│   └── Phase-2-ss/    # screenshots of the Kubernetes demos
+│   ├── Phase-2-ss/    # screenshots of the Week 12 Kubernetes demos
+│   └── Phase-3-ss/    # screenshots of the final-phase Helm and HPA demos
 ├── PROMPTS.md         # AI prompts used during development
 └── README.md
 ```
@@ -573,7 +578,7 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 │   ├── deployment.yaml
 │   └── service.yaml
 ├── helm/dnsd/               # the Helm chart
-│   ├── Chart.yaml           # chart dnsd 0.2.0, appVersion 3.0
+│   ├── Chart.yaml           # chart dnsd 0.2.1, appVersion 3.0
 │   ├── values.yaml          # every setting in one place
 │   └── templates/
 │       ├── _helpers.tpl     # name and label helpers
@@ -584,22 +589,37 @@ The same DNS server, now deployed with one Helm chart. The server starts with on
 │       ├── client.yaml      # loop_client.py Deployment
 │       ├── hpa.yaml         # HorizontalPodAutoscaler for the server
 │       └── NOTES.txt        # printed after install and upgrade
-├── dnsd-0.2.0.tgz           # packaged chart (helm package helm/dnsd)
+├── dnsd-0.2.1.tgz           # packaged chart (helm package helm/dnsd)
 └── demo/Phase-3-ss/         # final-phase screenshots
 ```
 
 ### Prerequisites
 
-1. Docker Desktop with Kubernetes enabled, and `kubectl` pointed at it:
+1. Docker Desktop with Kubernetes enabled, using the **kubeadm** cluster type (Settings → Kubernetes; newer Docker Desktop versions ask you to choose kubeadm or kind). The chart uses the locally built image and was tested only on kubeadm, where the LoadBalancer Service appears on `localhost`. Then point `kubectl` at it:
 
    ```bash
    kubectl config use-context docker-desktop
    kubectl get nodes
    ```
 
-2. Helm 3 (`helm version`).
+2. Helm 3 or later (`helm version`; built and tested with Helm 4.1.4).
 
-3. **metrics-server.** The HPA reads Pod CPU from it. Check that both of these print CPU and memory numbers:
+3. **metrics-server.** The HPA reads Pod CPU from it, and Docker Desktop does not include it. Without it the HPA shows `<unknown>` and never scales. First check whether it is already installed:
+
+   ```bash
+   kubectl top nodes
+   ```
+
+   If that prints `error: Metrics API not available`, install the pinned release used for this project (v0.9.1). The patch adds `--kubelet-insecure-tls`, because Docker Desktop's kubelet uses a self-signed certificate that metrics-server would otherwise reject:
+
+   ```bash
+   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.1/components.yaml
+   kubectl -n kube-system patch deployment metrics-server --type=json \
+     -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+   kubectl -n kube-system rollout status deployment/metrics-server --timeout=120s
+   ```
+
+   Wait about a minute for the first sample, then check that both of these print CPU and memory numbers:
 
    ```bash
    kubectl top nodes
@@ -775,11 +795,10 @@ To show different Pods answering, raise the HPA's minimum to 3. This changes no 
 ```bash
 helm upgrade dnsd helm/dnsd --reuse-values --set hpa.minReplicas=3
 kubectl rollout status deployment/dnsd-server --timeout=120s
-kubectl get pods -l app.kubernetes.io/component=server
-kubectl get svc
+kubectl get pods,svc,hpa
 ```
 
-`kubectl get svc` lists both server Services: `dnsd-server` (NodePort `5454:30054/TCP`) and `dnsd-server-lb` (LoadBalancer, `EXTERNAL-IP` `localhost`, `2002:<node port>/TCP`). Then use the LoadBalancer from the laptop:
+Three server Pods are `1/1`, and the HPA shows `MINPODS 3` with 3 replicas at low CPU. The Services list shows both server Services: `dnsd-server` (NodePort `5454:30054/TCP`) and `dnsd-server-lb` (LoadBalancer, `EXTERNAL-IP` `localhost`, `2002:<node port>/TCP`). Then use the LoadBalancer from the laptop:
 
 ```bash
 python3 headless.py localhost 2002 "REGISTER lb.lab.local A 10.0.0.7 600"
@@ -820,8 +839,8 @@ Screenshots are in [`demo/Phase-3-ss/`](demo/Phase-3-ss/):
 | [`Helm-8-Load-Off.png`](demo/Phase-3-ss/Helm-8-Load-Off.png) | Load off with `helm upgrade --reuse-values --set client.replicas=0` (NOTES: `Burn per command: 50 ms, clients: 0`), then `kubectl get hpa -w`: CPU falls to 1%, and after the 60 s stabilization window the HPA scales from 3 replicas to 1 |
 | [`Helm-9-History.png`](demo/Phase-3-ss/Helm-9-History.png) | `helm history dnsd`: revision 1 (install), 2 (load on) and 3 (load off) |
 
-| [`Helm-10a-LB-Service.png`](demo/Phase-3-ss/Helm-10a-LB-Service.png) | `helm upgrade --reuse-values --set hpa.minReplicas=3` with the NOTES showing the LoadBalancer commands, three server Pods `1/1`, and `kubectl get svc`: `dnsd-server` as NodePort `5454:30054/TCP` and `dnsd-server-lb` as LoadBalancer with `EXTERNAL-IP` `localhost` and `2002:<node port>/TCP` |
-| [`Helm-10b-LB-Clients.png`](demo/Phase-3-ss/Helm-10b-LB-Clients.png) | Laptop clients through `localhost:2002`: one `REGISTER`, then six `RESOLVE` calls answered by different server Pods with the same `10.0.0.7`, and the same answer through the NodePort `localhost:30054` |
+| [`Helm-10a-LB-Service.png`](demo/Phase-3-ss/Helm-10a-LB-Service.png) | After `hpa.minReplicas=3`: `kubectl rollout status` (rolled out), then `kubectl get pods,svc,hpa`: three server Pods `1/1`, `dnsd-server` as NodePort `5454:30054/TCP`, `dnsd-server-lb` as LoadBalancer with `EXTERNAL-IP` `localhost` and `2002:32017/TCP`, and the HPA at `cpu: 1%/50%`, `MINPODS 3`, 3 replicas |
+| [`Helm-10b-LB-Clients.png`](demo/Phase-3-ss/Helm-10b-LB-Clients.png) | Laptop clients through `localhost:2002`: the `REGISTER` is answered by `...mzzb7`, then six `RESOLVE` calls all return `10.0.0.7` from all three server Pods (`...v84th`, `...bj568`, `...mzzb7`), and the same answer comes through the NodePort `localhost:30054` |
 
 Shots 4 and 8 come from a second full run of the same steps (install, load on, load off), because the first run's load-off upgrade was missing `--reuse-values`. The other shots come from the first run, so the Pod names differ between them.
 
@@ -855,7 +874,7 @@ I first designed the load as a new protocol command, `BURN <ms>`, sent by a sepa
 
 ### Package and submit
 
-Package the chart (this creates `dnsd-0.2.0.tgz`, which can be installed directly with `helm install dnsd dnsd-0.2.0.tgz`):
+Package the chart (this creates `dnsd-0.2.1.tgz`, which can be installed directly with `helm install dnsd dnsd-0.2.1.tgz`):
 
 ```bash
 helm lint helm/dnsd

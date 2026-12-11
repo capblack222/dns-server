@@ -484,7 +484,7 @@ Claude fixed the screenshots names order and the demo screenshots order in the r
 > okay, now what do i do for submission, am I good to go? 
 
 **What I changed afterward:**
-
+Claude gave me final steps to verify everything and prepare the tarball for submission. It also suggested that I should double-check the readme file to ensure that all instructions are clear and complete, and that all necessary files are included in the tarball. After verifying everything, I can create the tarball and submit it.
 
 ---
 
@@ -516,5 +516,49 @@ I took the extra screenshots after adding the LoadBalancer service and verified 
 1. Update the readme file with the new LoadBalancer service information and the extra screenshots.
 2. Packaging the helm chart with a new tag.
 3. Create a tarball of the project including the source code, Dockerfile, yaml files for deployment and service, and the helm package for submission.
+
+---
+
+### 47. 2026-12-11
+
+> screenshots are added, check the readme descriptions match 
+
+**What I changed afterward:**
+Readme descriptions for the screenshots were checked and verified to match the actual screenshots. No further changes were needed. The readme is now up to date with all the necessary information for the final submission. 
+
+---
+
+### 48. 2026-12-11
+
+> Check the full project and see if there is anything missing or not, and check the added steps for professor, if it'll  work as expected on his new laptop. Like for someone new going through the readme, will they be able to deploy everything and run everythign without any issues?
+
+**What I changed afterward:**
+The fixes were minor and mostly cosmetic. I asked claude to first explain one of the issues and the following prompt was logged.
+
+---
+
+### 49. 2026-12-11
+
+> Should fix (could trip up a new reader)
+>
+> 1. Cluster type isn't stated up front. Newer Docker Desktop asks you to choose kubeadm or kind when you enable Kubernetes. Your chart only works as written on kubeadm (imagePullPolicy: Never), and that's the only setup we've seen the LoadBalancer localhost behaviour on. Prerequisite 1 should say "choose kubeadm". Right now that only appears in prerequisite 5 and the limitations.
+> 2. NOTES.txt says python headless.py. macOS has no python command by default, only python3. The README uses python3, so NOTES.txt should too (lines 14 and 18). This is a chart change, so it would also mean bumping to 0.2.1 and repackaging. Alternatively, leave it as a known small mismatch.
+> 3. The top "Files" tree (README lines 32–52) is stale. It shows deployment.yaml and service.yaml in the root, image 2.0, and no loop_client.py, helm/, k8s/, dnsd-0.2.0.tgz or Phase-3-ss. A new reader sees it first.
+> 4. README line 30 has the order wrong. It says the older weeks are "below the final-phase section", but they sit between the quick start and the final-phase section, which is at the end. It should say something like "The sections between here and the final-phase section…".
+> 5. Helm version: prerequisite 2 says "Helm 3", but you built with Helm 4.1.4. "Helm 3 or later" is accurate.
+>
+> Let's fix these, but first explain the drawback of second issue. 
+
+**What I changed afterward:**
+Claude fixed the issues mentioned in the prompt, except for #2. It expalined that the drawback of the second issue is that if a user tries to run the headless client using the command `python headless.py`, it will fail on macOS because the default Python version is 3, and the command `python` points to Python 2. This can lead to confusion and frustration for users who are not familiar with the differences between Python versions. The recommended solution is to use `python3 headless.py` instead, which will work on macOS and other systems where Python 3 is installed.
+
+---
+
+### 50. 2026-12-11
+
+> yes go ahead and fix #2, and bump helm package to 0.2.1
+
+**What I changed afterward:**
+Claude fixed the second issue by updating the NOTES.txt file to use `python3 headless.py` instead of `python headless.py`. It also bumped the Helm package version to 0.2.1 and repackaged the chart. Next, before final submission, I need to create the tarball of the whole project and follow the readme instructions to ensure that everything works as expected on a new machine. I will also double-check that all the screenshots and descriptions are accurate and up to date.
 
 ---

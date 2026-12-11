@@ -11,11 +11,11 @@ Watch the client-server conversation (each reply ends with the server id):
   kubectl logs -f -l app.kubernetes.io/component=client --prefix
 
 Query it from the laptop:
-  python headless.py localhost {{ .Values.server.nodePort }} "RESOLVE example.com A"
+  python3 headless.py localhost {{ .Values.server.nodePort }} "RESOLVE example.com A"
 
 Or through the LoadBalancer Service (EXTERNAL-IP shows localhost on Docker Desktop):
   kubectl get svc {{ $name }}-server-lb
-  python headless.py localhost {{ .Values.server.loadBalancerPort | default 2002 }} "RESOLVE example.com A"
+  python3 headless.py localhost {{ .Values.server.loadBalancerPort | default 2002 }} "RESOLVE example.com A"
 {{- if .Values.hpa.enabled }}
 
 Watch the autoscaler (in separate terminals):
