@@ -487,3 +487,34 @@ Claude fixed the screenshots names order and the demo screenshots order in the r
 
 
 ---
+
+### 44. 2026-12-11
+
+> I think, for the internal communication, we would still need the in-cluster nodeport service. But for clients connecting from outside, like from internet we would require the LoadBalancer service. So, imo it should be an additional service layer. Also, I am not planning to deploy it anywhere, so connecting to ther servers via localhost as a client is fine, i think. Can we not have multiple services inside a K8s cluster?
+
+**What I changed afterward:**
+I discussed the idea of having multiple services inside a Kubernetes cluster with Claude. But it also made me aware about the current NodePort Service that already works internally only because of the ClusterIP layer inside it. This also means that a single LoadBalancer Service could technically do everything and hence we don't necessarily require both. But it assured me that the two-Service design is still a reasonable choice because each Service has one clear job then. 
+Before I decided on anything, claude asked me a few questions to clarify the design and the requirements. I answered them and we discussed the pros and cons of each approach.
+
+---
+
+### 45. 2026-12-11
+
+> log it. The LB service should expose a port that is not in use by K8s, so 2002 is my suggestion. And yes it should be a value in values.yaml so that it can be changed or unset by the deployment of chart. Should the enabling of the LB service be added to the chart is only possible if not having a LB breaks something in the code which is already working. I don't think that is going to be the case so we can leave it enabled without adding it as a value. I can attach a new screenshot of couple of  headless clients working for demo.
+
+**What I changed afterward:**
+Claude agreed with my suggestion of exposing the LoadBalancer service on port 2002 and making it a value in values.yaml. But it asked me to add a fallback default value for the LB service port in the server code, in case the value is not set in values.yaml. It also suggested that I should test the LB service with multiple headless clients to ensure that it is working correctly and that the server can handle multiple connections at once.
+
+---
+
+### 46. 2026-12-11
+
+> Now that the changes are in, what are the remaining updates that I need to make? I know about the screenshot, just give me a list of steps to follwo for that. Also, what else is pending before final submission?
+
+**What I changed afterward:**
+I took the extra screenshots after adding the LoadBalancer service and verified that the server can handle multiple headless clients and marked them as 10a and 10b in Phase 3. The remaining updates before final submission are:
+1. Update the readme file with the new LoadBalancer service information and the extra screenshots.
+2. Packaging the helm chart with a new tag.
+3. Create a tarball of the project including the source code, Dockerfile, yaml files for deployment and service, and the helm package for submission.
+
+---

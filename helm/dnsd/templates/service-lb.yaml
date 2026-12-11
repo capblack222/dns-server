@@ -1,0 +1,26 @@
+# A second Service in front of the same server Pods, for clients outside the
+# cluster. The internal Service (service.yaml) stays as it is for the client
+# Deployment. On Docker Desktop, EXTERNAL-IP shows localhost and the port is
+# bound on the laptop: python headless.py localhost <loadBalancerPort> "..."
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dnsd.fullname" . }}-server-lb
+  labels:
+    {{- include "dnsd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: LoadBalancer
+  # Same selector as the internal Service, so both reach the same Pods. The
+  # Pods share their records through Redis, so either Service gives the same answers.
+  selector:
+    {{- include "dnsd.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  sessionAffinity: None
+  ports:
+    - name: dns
+      protocol: TCP
+      # External port (a host port on Docker Desktop). Falls back to 2002 if unset.
+      port: {{ .Values.server.loadBalancerPort | default 2002 }}
+      # The container still listens on server.port, so the server code does not change.
+      targetPort: {{ .Values.server.port }}

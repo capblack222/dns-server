@@ -22,6 +22,9 @@ server:
   port: 5454
   # Clients on the laptop connect to localhost:30054.
   nodePort: 30054
+  # External clients connect to localhost:2002 through the LoadBalancer Service.
+  # Change it with --set server.loadBalancerPort=<port>; if unset, the template uses 2002.
+  loadBalancerPort: 2002
   # Used only when hpa.enabled is false; otherwise the HPA owns the replica count.
   replicas: 1
   readinessPeriodSeconds: 3

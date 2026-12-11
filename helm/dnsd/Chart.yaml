@@ -3,6 +3,6 @@ name: dnsd
 description: Stateless DNS-over-TCP server backed by Redis, with a looping client and an HPA that scales the server on CPU.
 type: application
 # The chart's own version. Bump it when the templates change.
-version: 0.1.0
+version: 0.2.0
 # The image version the chart deploys by default (image.tag in values.yaml).
 appVersion: "3.0"
